@@ -1,0 +1,98 @@
+name: Portable builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: Build platforms
+        type: choice
+        options: [both, linux, windows]
+        default: both
+  push:
+    branches: [canary-build]
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    if: github.event_name == 'push' || inputs.platform != 'windows'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    env:
+      CARGO_TERM_COLOR: always
+      RR_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install native dependencies
+        run: |
+          sudo sed -i -E 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build pkg-config nasm zlib1g-dev libx264-dev libx265-dev libzimg-dev libwebp-dev \
+            libexpat1-dev libyaml-cpp-dev libimath-dev libpystring-dev libminizip-dev libopenexr-dev \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libssl-dev patchelf xdotool xvfb xauth \
+            gstreamer1.0-libav gstreamer1.0-plugins-good
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build embedded FFmpeg and OpenColorIO
+        run: |
+          bash packaging/build-ffmpeg.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/ffbuild"
+          bash packaging/build-ocio-linux.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/ociobuild"
+          cmake -S crates/media/native -B "$RUNNER_TEMP/helper" -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/native" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native"
+          cmake --build "$RUNNER_TEMP/helper" --parallel 4
+          cmake --install "$RUNNER_TEMP/helper"
+      - name: Build Rust desktop and command line
+        run: cargo build --release --locked --workspace -j 4
+      - name: Build Debian package with corresponding source
+        run: bash packaging/portable-linux.sh
+      - name: Install and verify the Debian artifact
+        run: |
+          sudo apt-get install -y ./dist/*.deb
+          xvfb-run -a python3 packaging/portable-smoke.py /opt/remoteroom-publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remoteroom-publish-linux-x64
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+
+  windows:
+    if: github.event_name == 'push' || inputs.platform != 'linux'
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      CARGO_TERM_COLOR: always
+      RR_BUILD_JOBS: "4"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build native Windows desktop and command line
+        shell: pwsh
+        env:
+          RUSTFLAGS: -C target-feature=+crt-static
+        run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc -j 4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make tar curl diffutils git zstd
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-nasm mingw-w64-ucrt-x86_64-python
+            mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-opencolorio mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265
+            mingw-w64-ucrt-x86_64-zimg mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-zlib
+      - name: Build and collect the Windows media runtime
+        shell: msys2 {0}
+        run: bash packaging/portable-windows.sh
+      - name: Bundle signed offline WebView2 installer and validate
+        shell: pwsh
+        run: ./packaging/portable-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: remoteroom-publish-windows-x64
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
