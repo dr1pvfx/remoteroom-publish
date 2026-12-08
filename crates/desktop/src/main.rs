@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 
+mod control;
 mod playback;
 
 use std::io::Write;
@@ -25,6 +26,11 @@ struct Request {
 
 enum Message {
     Request(Request),
+    Control {
+        serial: u64,
+        preview_id: String,
+        action: control::Action,
+    },
     Reply(u64, Value),
     Hover(bool),
     Drop(Vec<PathBuf>),
@@ -33,7 +39,7 @@ enum Message {
 fn rpc(op: &str, args: &Value, playback: &playback::Playback) -> Result<Value, String> {
     match op {
         "settings" | "configure" | "load_pipe" | "save_pipe" | "login" | "logout" | "rooms"
-        | "colors" | "inspect" | "preflight" | "prepare" | "publish_prepared"
+        | "colors" | "inspect" | "preflight" | "prepare" | "get_preview" | "publish_prepared"
         | "discard_preview" | "preview_proxy" => {}
         _ => return Err(format!("Unknown operation {op}")),
     }
@@ -77,7 +83,7 @@ fn rpc(op: &str, args: &Value, playback: &playback::Playback) -> Result<Value, S
             .to_owned());
     }
     let mut result = reply["result"].clone();
-    if matches!(op, "prepare" | "preview_proxy") {
+    if matches!(op, "prepare" | "get_preview" | "preview_proxy") {
         let id = result["preview_id"]
             .as_str()
             .or(args["preview_id"].as_str())
@@ -87,6 +93,9 @@ fn rpc(op: &str, args: &Value, playback: &playback::Playback) -> Result<Value, S
                 .as_str()
                 .ok_or("The preview has no output file.")?,
         );
+        if op != "preview_proxy" {
+            playback.controller.attach(id, path, &playback.origin)?;
+        }
         result["playback_url"] = json!(playback.register(id, path)?);
     } else if op == "discard_preview" {
         if let Some(id) = args["preview_id"].as_str() {
@@ -124,7 +133,40 @@ fn reply(result: Result<Value, String>) -> Value {
     }
 }
 
+fn startup() -> Result<(Value, uuid::Uuid), Box<dyn std::error::Error>> {
+    let mut args = std::env::args_os().skip(1);
+    let mut source = None;
+    let mut preview = None;
+    let mut window = None;
+    while let Some(arg) = args.next() {
+        if arg == "--preview-id" || arg == "--window-id" {
+            let raw = args
+                .next()
+                .and_then(|s| s.into_string().ok())
+                .ok_or("Expected a UUID")?;
+            let parsed = uuid::Uuid::parse_str(&raw)?;
+            if arg == "--preview-id" {
+                preview = Some(parsed);
+            } else {
+                window = Some(parsed);
+            }
+        } else if source.is_none() {
+            source = Some(PathBuf::from(arg));
+        } else {
+            return Err("Expected one media path or --preview-id UUID".into());
+        }
+    }
+    if source.is_some() && preview.is_some() {
+        return Err("Use a media path or a prepared preview ID".into());
+    }
+    Ok((
+        json!({"input":source,"preview_id":preview.map(|id|id.to_string())}),
+        window.unwrap_or_else(uuid::Uuid::new_v4),
+    ))
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let (initial, window_id) = startup()?;
     let events = EventLoopBuilder::<Message>::with_user_event().build();
     let proxy = events.create_proxy();
     let ipc_proxy = proxy.clone();
@@ -134,7 +176,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_inner_size(LogicalSize::new(1090.0, 770.0))
         .with_min_inner_size(LogicalSize::new(640.0, 500.0))
         .build(&events)?;
-    let playback = playback::Playback::start()?;
+    let playback = playback::Playback::start(control::Control::new(window_id, proxy.clone()))?;
     let html = include_str!("../ui/index.html")
         .replace("PLAYBACK_ORIGIN", &playback.origin)
         .replace("/* EMBED_STYLES */", include_str!("../ui/style.css"))
@@ -172,17 +214,36 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .ok_or("Cannot attach the desktop view")?,
         )?
     };
-    let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
     let mut initialized = false;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(Message::Control {
+                serial,
+                preview_id,
+                action,
+            }) => {
+                let _ = web.evaluate_script(&format!(
+                    "window.desktopControl({serial},{},{})",
+                    json!(preview_id),
+                    json!(action)
+                ));
+            }
+            Event::UserEvent(Message::Request(req)) if req.op == "control_reply" => {
+                playback.controller.respond(&req.args);
+            }
+            Event::UserEvent(Message::Request(req)) if req.op == "detach_preview" => {
+                if let Some(id) = req.args["preview_id"].as_str() {
+                    playback.forget(id);
+                }
+                let _ = proxy.send_event(Message::Reply(req.id, reply(Ok(Value::Null))));
+            }
             Event::UserEvent(Message::Request(req)) if req.op == "shutdown_ready" => {
                 *flow = ControlFlow::Exit;
             }
             Event::UserEvent(Message::Request(req)) if req.op == "launch_input" => {
                 initialized = true;
-                let _ = proxy.send_event(Message::Reply(req.id, reply(Ok(json!(initial_path)))));
+                let _ = proxy.send_event(Message::Reply(req.id, reply(Ok(initial.clone()))));
             }
             Event::UserEvent(Message::Request(req))
                 if matches!(

@@ -100,7 +100,8 @@ $("auth").onclick = () => run(state.authenticated ? "Signing out…" : "Complete
 });
 $("refresh").onclick = () => run("Refreshing rooms…", fetchRooms);
 $("room").onchange = () => run("Saving room…", async () => {
-  state.settings = await call("configure",{...state.settings,last_room:$("room").value});
+  await call("configure",{last_room:$("room").value});
+  state.settings.last_room = $("room").value;
 });
 function clearPlayer() {
   document.body.classList.remove("reviewing"); $("source-heading").textContent = "Source media";
@@ -109,10 +110,11 @@ function clearPlayer() {
   $("player").hidden = true; $("proxy").hidden = true; $("video").pause();
   $("video").removeAttribute("src"); $("video").load(); buttons();
 }
-async function forgetPreview() {
+async function forgetPreview(discard = false) {
   const id = state.preview?.preview_id;
   if (!id) return;
-  clearPlayer(); await call("discard_preview",{preview_id:id});
+  const op = state.externalPreview && !discard ? "detach_preview" : "discard_preview";
+  clearPlayer(); await call(op,{preview_id:id});
 }
 function showInput(path, info) {
   state.source = path; state.media = info;
@@ -162,8 +164,7 @@ function getMetadata() {
 }
 $("metadata").oninput = () => {
   if (state.preview) {
-    const id = state.preview.preview_id; clearPlayer();
-    call("discard_preview",{preview_id:id}).catch(e => notify(e.message,"error"));
+    forgetPreview().catch(e => notify(e.message,"error"));
     notify("Metadata changed. Process the daily again.");
   }
 };
@@ -268,7 +269,8 @@ $("settings-form").onsubmit = e => {
     });
   });
 };
-function showPlayer(prepared) {
+function showPlayer(prepared, external = false) {
+  state.externalPreview = external;
   document.body.classList.add("reviewing"); $("source-heading").textContent = "Daily preview";
   $("source-inspection").open = false;
   state.preview = prepared; state.compatibility = false; state.playable = false;
@@ -301,7 +303,7 @@ $("proxy").onclick = () => run("Preparing 8-bit SDR compatibility playback…", 
   $("video").src = proxy.playback_url; $("video").load(); return false;
 },true);
 $("discard").onclick = () => run("Discarding the prepared daily…", async () => {
-  await forgetPreview(); return "Preview discarded. Edit the settings or process another daily.";
+  await forgetPreview(true); return "Preview discarded. Edit the settings or process another daily.";
 });
 function confirmation(check, info, roomName) {
   const dialog = $("confirm-dialog"), choices = $("task-choices");
@@ -356,10 +358,45 @@ $("publish").onclick = () => run("Checking shot and version…", async () => {
   try { await forgetPreview(); } catch { clearPlayer(); return message + " The local preview could not be removed."; }
   return message;
 },true);
+window.desktopControl = async (serial, expectedId, command) => {
+  const video=$("video");
+  let reply;
+  try {
+    if (state.preview?.preview_id !== expectedId) throw new Error("This preview is not open in the window.");
+    switch(command.action) {
+      case "play": await video.play(); break;
+      case "pause": video.pause(); break;
+      case "seek": {
+        if (!Number.isFinite(video.duration)) throw new Error("Wait for the video to load before seeking.");
+        if (command.seconds > video.duration) throw new Error("Seek position exceeds the duration.");
+        if (Math.abs(video.currentTime-command.seconds) > 0.001) {
+          await new Promise((resolve,reject)=>{
+            const finish=()=>{clearTimeout(timer);video.removeEventListener("seeked",finish);resolve();};
+            const timer=setTimeout(()=>{video.removeEventListener("seeked",finish);reject(new Error("Seek timed out."));},5000);
+            video.addEventListener("seeked",finish);video.currentTime=command.seconds;
+          });
+        }
+        break;
+      }
+      case "status": break;
+      case "close": if (state.busy && closeBlocked) throw new Error("The publisher is busy."); break;
+      default: throw new Error("Unknown playback action.");
+    }
+    reply={ok:true,result:{current_time:video.currentTime,duration:Number.isFinite(video.duration)?video.duration:null,
+      paused:video.paused,ready:state.playable,kind:state.compatibility?"compatibility":"original"}};
+  } catch(e) { reply={ok:false,error:e.message}; }
+  window.ipc.postMessage(JSON.stringify({id:0,op:"control_reply",args:{serial,reply}}));
+  if (reply.ok && command.action==="close") setTimeout(window.desktopClose,80);
+};
 for (const [value,name] of Object.entries(codecs)) option(preferences.codec,value,name);
 run("Starting publish engine…", async () => {
   state.settings = await call("settings"); summary();
-  const path = await call("launch_input"); if (path) await inspect(path);
+  const launch = await call("launch_input");
+  if (launch?.preview_id) {
+    const prepared=await call("get_preview",{preview_id:launch.preview_id});
+    state.settings={...prepared.settings,last_room:state.settings.last_room || ""};
+    summary(); showInput(prepared.input || prepared.metadata.origin_path,prepared.metadata); showPlayer(prepared,true);
+  } else if (launch?.input) await inspect(launch.input);
   try { await fetchRooms(); } catch (error) {
     if (!/sign.?in|log.?in|session|credential|auth|token|keychain/i.test(error.message)) throw error;
   }
