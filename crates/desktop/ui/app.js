@@ -116,6 +116,22 @@ async function forgetPreview(discard = false) {
   const op = state.externalPreview && !discard ? "detach_preview" : "discard_preview";
   clearPlayer(); await call(op,{preview_id:id});
 }
+function showColorEvidence(info) {
+  $("color-evidence").hidden = false;
+  $("color-warning").textContent = info.color_warning || "";
+  $("color-warning").hidden = !info.color_warning;
+  // Older saved previews only recorded the source of the effective value.
+  const legacyDetection = !info.detected_input_colorspace && info.color_source &&
+    !/manual|override|user/i.test(info.color_source);
+  const detected = info.detected_input_colorspace || (legacyDetection ? info.input_colorspace : "");
+  const evidence = info.detected_color_source || (legacyDetection ? info.color_source : "");
+  $("detected-color").textContent = detected || "Unrecorded";
+  $("detected-from").textContent = evidence || "Unrecorded";
+  const edited = $("input-color").value.trim() !== info.input_colorspace;
+  const selection = edited ? "Manual edit" : info.color_source;
+  $("selected-by").textContent = selection || "";
+  $("selection-row").hidden = !selection || (!edited && selection === evidence);
+}
 function showInput(path, info) {
   state.source = path; state.media = info;
   for (const control of $("metadata-fields").querySelectorAll("input")) {
@@ -128,7 +144,7 @@ function showInput(path, info) {
   $("drop").classList.add("loaded"); $("replace").hidden = false;
   $("file-icon").setAttribute("href","#i-film"); $("source-inspection").hidden = false; $("source-inspection").open = true;
   $("origin").textContent = info.origin_path || path;
-  $("color-source").textContent = [info.input_colorspace,info.color_source].filter(Boolean).join(" · ") || "Unknown";
+  showColorEvidence(info);
 }
 async function inspect(path) {
   if (!path) return;
@@ -162,7 +178,8 @@ function getMetadata() {
   if (result.end_frame < result.start_frame) throw new Error("The last frame must follow the first frame.");
   return result;
 }
-$("metadata").oninput = () => {
+$("metadata").oninput = event => {
+  if (event.target.name === "input_colorspace" && state.media) showColorEvidence(state.media);
   if (state.preview) {
     forgetPreview().catch(e => notify(e.message,"error"));
     notify("Metadata changed. Process the daily again.");
@@ -270,6 +287,11 @@ $("settings-form").onsubmit = e => {
   });
 };
 function showPlayer(prepared, external = false) {
+  if (prepared.metadata) {
+    state.media = prepared.metadata;
+    $("input-color").value = prepared.metadata.input_colorspace || "";
+    showColorEvidence(prepared.metadata);
+  }
   state.externalPreview = external;
   document.body.classList.add("reviewing"); $("source-heading").textContent = "Daily preview";
   $("source-inspection").open = false;

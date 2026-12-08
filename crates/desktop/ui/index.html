@@ -30,7 +30,7 @@
 </button>
 <div id="player" hidden><video id="video" controls playsinline preload="metadata"></video>
 <div class="player-caption"><span id="player-type">Prepared daily</span><button class="link-button" id="proxy" hidden>Use compatibility preview</button><button class="link-button" id="discard">Discard preview</button></div></div>
-<details id="source-inspection" hidden open><summary>Source details</summary><dl id="source-details" class="details"><div><dt>Original file</dt><dd id="origin"></dd></div><div><dt>Input color</dt><dd id="color-source"></dd></div></dl></details>
+<details id="source-inspection" hidden open><summary>Source details</summary><dl id="source-details" class="details"><div><dt>Original file</dt><dd id="origin"></dd></div></dl></details>
 </section>
 <section class="daily-section" aria-labelledby="daily-heading"><div class="title-row"><h2 id="daily-heading">Daily output</h2><button class="link-button" id="edit-output">Edit settings</button></div>
 <dl class="details"><div><dt>Format</dt><dd id="format"></dd></div><div><dt>Color transform</dt><dd id="output-transform"></dd></div><div><dt>Signal</dt><dd id="signal"></dd></div></dl>
@@ -41,11 +41,19 @@
 <label class="wide">Shot name<input name="shot" required placeholder="Shot" autocomplete="off"></label>
 <label>Task<input name="task" required placeholder="Task" autocomplete="off"></label>
 <label>Version<input type="number" name="version" min="1" step="1" required placeholder="1"></label>
-</div><div class="grid section-line">
+</div>
+<section class="input-color section-line" aria-label="Source color">
+<label for="input-color">Selected input color space</label>
+<input id="input-color" name="input_colorspace" list="spaces" autocomplete="off" aria-describedby="color-evidence color-warning" required>
+<dl id="color-evidence" hidden>
+<div><dt>Detected input</dt><dd id="detected-color"></dd></div>
+<div><dt>Detected from</dt><dd id="detected-from"></dd></div>
+<div id="selection-row" hidden><dt>Selected by</dt><dd id="selected-by"></dd></div>
+</dl><p id="color-warning" role="status" hidden></p></section>
+<div class="grid section-line">
 <label>First frame<input type="number" name="start_frame" step="1"></label><label>Last frame<input type="number" name="end_frame" step="1"></label>
 <label>Width <span class="unit">px</span><input type="number" name="width" min="1" step="1"></label><label>Height <span class="unit">px</span><input type="number" name="height" min="1" step="1"></label>
 <label>Start timecode<input name="timecode" placeholder="00:00:00:00"></label><label>Frame rate<input name="fps" placeholder="24"></label>
-<label class="wide">Input color space<input name="input_colorspace" list="spaces" autocomplete="off"></label>
 </div></fieldset></form>
 </section></main>
 <footer><div class="status-block"><span class="indicator" aria-hidden="true"></span><span id="status" role="status" aria-live="polite">Starting publish engine…</span></div>
