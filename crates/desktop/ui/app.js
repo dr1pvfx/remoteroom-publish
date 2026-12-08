@@ -1,0 +1,336 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const codecs = {
+  h264: "H.264", hevc10: "H.265 · 10-bit", prores4444: "ProRes 4444",
+  prores422: "ProRes 422", prores422hq: "ProRes 422 HQ", prores422lt: "ProRes 422 LT"
+};
+const signals = {sdr: "SDR · BT.1886 / Rec.709", pq: "HDR · PQ", hlg: "HDR · HLG"};
+const preferences = $("settings-form").elements;
+const metadata = $("metadata").elements;
+const pending = new Map();
+let next = 0;
+let state = {settings:{}, rooms:[], authenticated:false, busy:false, source:"", media:null,
+             colors:null, preview:null, playable:false, compatibility:false, draft:{}};
+function call(op, args = {}) {
+  return new Promise((resolve,reject) => {
+    const id = ++next;
+    pending.set(id, {resolve,reject});
+    try { window.ipc.postMessage(JSON.stringify({id,op,args})); }
+    catch (error) { pending.delete(id); reject(error); }
+  });
+}
+window.desktopReply = (id, reply) => {
+  const request = pending.get(id);
+  if (!request) return;
+  pending.delete(id);
+  if (reply.ok) request.resolve(reply.result);
+  else request.reject(new Error(reply.error));
+};
+function notify(message, type = "") {
+  $("status").textContent = message;
+  document.body.dataset.state = type;
+}
+function buttons() {
+  const {busy, media, authenticated, preview, playable} = state;
+  for (const id of ["open-settings","edit-output","auth","drop","replace","refresh","discard","proxy"]) {
+    $(id).disabled = busy;
+  }
+  $("refresh").disabled = busy || !authenticated;
+  $("room").disabled = busy || !state.rooms.length;
+  $("metadata-fields").disabled = busy || !media;
+  $("prepare").disabled = busy || !media || !!preview;
+  $("publish").disabled = busy || !preview || !playable || !$("room").value;
+  $("auth").textContent = authenticated ? "Sign out" : "Sign in";
+}
+function idleMessage() {
+  if (state.preview) {
+    return $("room").value ? "Review the prepared daily before publishing." : "Choose a room to publish this preview.";
+  }
+  if (state.media) return "Check the metadata, then process the daily.";
+  return state.authenticated ? "Choose a source movie or one EXR frame." : "Sign in to choose a room. You can preview media offline.";
+}
+async function run(message, operation) {
+  if (state.busy) return;
+  state.busy = true; buttons(); notify(message,"busy");
+  try { const result = await operation(); if (result !== false) notify(result || idleMessage(), result ? "ok" : ""); }
+  catch (error) { notify(error.message || String(error), "error"); }
+  finally { state.busy = false; buttons(); }
+}
+function option(list, value, text = value) { list.add(new Option(text,value)); }
+function base(path) { return path.split(/[\\/]/).pop(); }
+function summary() {
+  const s = state.settings;
+  $("format").textContent = codecs[s.codec === "h265" ? "hevc10" : s.codec] || "H.264";
+  $("output-transform").textContent = s.output_colorspace || [s.display,s.view].filter(Boolean).join(" / ") ||
+    (s.ocio && !s.ocio.startsWith("ocio://") ? "First configured display and view" : "ACES 2.0 display transform");
+  $("signal").textContent = signals[s.transfer || "sdr"];
+}
+function updateRooms(rooms) {
+  state.rooms = rooms; const select = $("room"); const selected = select.value || state.settings.last_room;
+  select.replaceChildren(); option(select, "", rooms.length ? "Choose a room" : "No available rooms");
+  for (const room of rooms) option(select, room.id, room.name);
+  if (rooms.some(r => r.id === selected)) select.value = selected;
+  if (!select.value && rooms.length === 1) select.value = rooms[0].id;
+}
+async function fetchRooms() {
+  const data = await call("rooms"); updateRooms(data.rooms || []); state.authenticated = true;
+}
+$("auth").onclick = () => run(state.authenticated ? "Signing out…" : "Complete sign-in in your browser…", async () => {
+  if (state.authenticated) {
+    await call("logout"); state.authenticated = false; updateRooms([]); return "Signed out.";
+  }
+  await call("login"); await fetchRooms(); return idleMessage();
+});
+$("refresh").onclick = () => run("Refreshing rooms…", fetchRooms);
+$("room").onchange = () => run("Saving room…", async () => {
+  state.settings = await call("configure",{...state.settings,last_room:$("room").value});
+});
+function clearPlayer() {
+  document.body.classList.remove("reviewing"); $("source-heading").textContent = "Source media";
+  $("source-inspection").open = true;
+  state.preview = null; state.playable = false; state.compatibility = false;
+  $("player").hidden = true; $("proxy").hidden = true; $("video").pause();
+  $("video").removeAttribute("src"); $("video").load(); buttons();
+}
+async function forgetPreview() {
+  const id = state.preview?.preview_id;
+  if (!id) return;
+  clearPlayer(); await call("discard_preview",{preview_id:id});
+}
+function showInput(path, info) {
+  state.source = path; state.media = info;
+  for (const control of $("metadata-fields").querySelectorAll("input")) {
+    control.value = info[control.name] ?? "";
+  }
+  $("source-name").textContent = base(path);
+  const details = [info.source_codec, info.width && info.height ? info.width + " × " + info.height : "",
+    info.frame_count ? info.frame_count + (info.frame_count === 1 ? " frame" : " frames") : ""];
+  $("source-info").textContent = details.filter(Boolean).join(" · ");
+  $("drop").classList.add("loaded"); $("replace").hidden = false;
+  $("file-icon").setAttribute("href","#i-film"); $("source-inspection").hidden = false; $("source-inspection").open = true;
+  $("origin").textContent = info.origin_path || path;
+  $("color-source").textContent = [info.input_colorspace,info.color_source].filter(Boolean).join(" · ") || "Unknown";
+}
+async function inspect(path) {
+  if (!path) return;
+  const info = await call("inspect",{input:path,settings:state.settings});
+  await forgetPreview();
+  showInput(path,info);
+}
+function pick() { return run("Choosing source…", async () => inspect(await call("choose_input"))); }
+$("drop").onclick = pick; $("replace").onclick = pick;
+window.desktopHover = active => $("drop").classList.toggle("dragging", active && !state.busy);
+window.desktopDrop = paths => {
+  window.desktopHover(false);
+  if (state.busy || $("settings-dialog").open || $("confirm-dialog").open) return;
+  if (!paths.length) return;
+  const group = p => p.replace(/\d+(?=\.exr$)/i, a => "#".repeat(a.length));
+  if (paths.length > 1 && (!/\d+\.exr$/i.test(paths[0]) || paths.some(p => group(p) !== group(paths[0])))) {
+    notify("Drop one movie or frames from one EXR sequence.", "error"); return;
+  }
+  run("Inspecting source…", () => inspect(paths[0]));
+};
+function getMetadata() {
+  if (!$("metadata").reportValidity()) throw new Error("Complete the highlighted metadata field.");
+  const result = {...state.media};
+  for (const field of $("metadata-fields").querySelectorAll("input")) {
+    const value = field.value.trim();
+    if (field.type === "number") {
+      if (!value) delete result[field.name];
+      else result[field.name] = Number(value);
+    } else result[field.name] = value;
+  }
+  if (result.end_frame < result.start_frame) throw new Error("The last frame must follow the first frame.");
+  return result;
+}
+$("metadata").oninput = () => {
+  if (state.preview) {
+    const id = state.preview.preview_id; clearPlayer();
+    call("discard_preview",{preview_id:id}).catch(e => notify(e.message,"error"));
+    notify("Metadata changed. Process the daily again.");
+  }
+};
+function options(id, values) {
+  const list = $(id); list.replaceChildren();
+  for (const value of values || []) { const item = document.createElement("option"); item.value = value; list.append(item); }
+}
+function applyViews() {
+  const c = state.colors || {};
+  const name = preferences.display.value || c.default_display;
+  options("views", c.displays?.find(d => d.name === name)?.views);
+}
+async function colors() {
+  const config = preferences.ocio.value.trim();
+  const data = await call("colors",{settings:{...state.draft, ocio:config}});
+  if (!$("settings-dialog").open || config !== preferences.ocio.value.trim()) return;
+  state.colors = data;
+  options("spaces",data.spaces); options("displays",data.displays.map(d => d.name)); applyViews();
+}
+const settingKeys = ["filename_pattern","ocio","codec","fps","transfer","input_colorspace","display","view","output_colorspace"];
+function editSettings(s) {
+  state.draft = {...s};
+  for (const name of settingKeys) preferences[name].value = s[name] ?? "";
+  preferences.codec.value = s.codec === "h265" ? "hevc10" : s.codec || "h264";
+  preferences.transfer.value = s.transfer || "sdr";
+  for (const name of ["master_display","max_cll","max_fall"]) preferences[name].value = s.hdr?.[name] ?? "";
+  refreshHDR();
+}
+function readSettings() {
+  const s = {...state.draft};
+  for (const name of settingKeys) s[name] = preferences[name].value.trim();
+  const hdr = {...s.hdr};
+  for (const name of ["master_display","max_cll","max_fall"]) {
+    const raw = preferences[name].value.trim();
+    if (raw) hdr[name] = name === "master_display" ? raw : Number(raw);
+    else delete hdr[name];
+  }
+  s.hdr = hdr;
+  if (state.settings.last_room) s.last_room = state.settings.last_room;
+  return s;
+}
+function refreshHDR() { $("hdr-section").hidden = preferences.transfer.value === "sdr"; }
+preferences.transfer.onchange = refreshHDR; preferences.display.oninput = applyViews;
+function theme(value) { document.documentElement.dataset.theme = value; }
+let appearance = "system";
+try { appearance = localStorage.getItem("appearance") || "system"; } catch {}
+theme(appearance);
+async function settingsAction(button, fn) {
+  button.disabled = true;
+  try { await fn(); } catch(e) { $("settings-msg").textContent = e.message; }
+  finally { button.disabled = false; }
+}
+function openSettings() {
+  editSettings(state.settings); preferences.appearance.value = appearance; $("settings-msg").textContent = "";
+  $("settings-dialog").showModal(); colors().catch(e => $("settings-msg").textContent = e.message);
+}
+$("open-settings").onclick = openSettings; $("edit-output").onclick = openSettings;
+$("settings-close").onclick = () => $("settings-dialog").close();
+$("refresh-colors").onclick = e => settingsAction(e.currentTarget,async () => {
+  await colors(); $("settings-msg").textContent = "Color spaces loaded.";
+});
+$("choose-ocio").onclick = e => settingsAction(e.currentTarget, async () => {
+  const path = await call("choose_config");
+  if (path) { preferences.ocio.value = path; preferences.display.value = ""; preferences.view.value = ""; await colors(); }
+});
+$("load").onclick = e => settingsAction(e.currentTarget, async () => {
+  const path = await call("choose_preset"); if (!path) return;
+  editSettings(await call("load_pipe",{path}));
+  $("settings-msg").textContent = base(path) + " loaded. Save to apply."; await colors();
+});
+$("export").onclick = e => settingsAction(e.currentTarget, async () => {
+  if (!$("settings-form").reportValidity()) return;
+  const path = await call("choose_save");
+  if (path) { await call("save_pipe",{path,settings:readSettings()}); $("settings-msg").textContent = "Preset exported."; }
+});
+$("settings-form").onsubmit = e => {
+  e.preventDefault(); const previous = state.settings; const s = readSettings();
+  settingsAction(e.submitter, async () => {
+    state.settings = await call("configure",s);
+    appearance = preferences.appearance.value; theme(appearance);
+    try { localStorage.setItem("appearance",appearance); } catch {}
+    summary(); $("settings-dialog").close();
+    await run("Applying settings…",async () => {
+      if (!state.source) return "Settings saved.";
+      await forgetPreview();
+      if (["ocio","filename_pattern","input_colorspace","fps"].some(k => previous[k] !== state.settings[k])) {
+        await inspect(state.source); return "Settings saved. Check the updated metadata.";
+      }
+      return "Settings saved. Process the daily to preview this output.";
+    });
+  });
+};
+function showPlayer(prepared) {
+  document.body.classList.add("reviewing"); $("source-heading").textContent = "Daily preview";
+  $("source-inspection").open = false;
+  state.preview = prepared; state.compatibility = false; state.playable = false;
+  $("player-type").textContent = "Prepared daily"; $("proxy").hidden = false;
+  $("player").hidden = false; $("video").src = prepared.playback_url; $("video").load();
+}
+$("prepare").onclick = () => {
+  // Read before the operation locks the form.
+  let values;
+  try { values = getMetadata(); } catch(e) { notify(e.message,"error"); return; }
+  run("Processing the daily…",async () => {
+    const result = await call("prepare",{input:state.source,metadata:values,settings:state.settings});
+    showPlayer(result); return false;
+  });
+};
+$("video").onloadeddata = () => {
+  if (!state.preview) return;
+  state.playable = true; buttons(); notify(idleMessage(),"ok");
+};
+$("video").onerror = () => {
+  if (!state.preview || !$("video").hasAttribute("src")) return;
+  state.playable = false; buttons();
+  notify(state.compatibility ? "Compatibility playback failed. Check this system’s H.264 playback support."
+    : "This system could not play the daily. Choose the compatibility preview.", "error");
+};
+$("proxy").onclick = () => run("Preparing 8-bit SDR compatibility playback…", async () => {
+  const proxy = await call("preview_proxy",{preview_id:state.preview.preview_id});
+  state.compatibility = true; state.playable = false; $("proxy").hidden = true;
+  $("player-type").textContent = "8-bit SDR compatibility preview · original daily will publish";
+  $("video").src = proxy.playback_url; $("video").load(); return false;
+});
+$("discard").onclick = () => run("Discarding the prepared daily…", async () => {
+  await forgetPreview(); return "Preview discarded. Edit the settings or process another daily.";
+});
+function confirmation(check, info, roomName) {
+  const dialog = $("confirm-dialog"), choices = $("task-choices");
+  choices.querySelectorAll("label").forEach(item => item.remove()); choices.hidden = true;
+  const create = check.status === "missing_shot", conflict = check.status === "version_exists";
+  const revision = check.expected_version_id;
+  if (conflict && !revision) throw new Error("The server did not identify this version. Refresh and retry.");
+  if (create) {
+    $("confirm-title").textContent = "Create shot “" + info.shot + "”?";
+    $("confirm-copy").textContent = "Choose the tasks to add in " + roomName + ". The publish task is required.";
+    choices.hidden = false;
+    for (const name of new Set([info.task,...(check.available_tasks || [])])) {
+      const label = document.createElement("label"), box = document.createElement("input");
+      box.type = "checkbox"; box.value = name; box.checked = name === info.task; box.disabled = box.checked;
+      label.append(box,document.createTextNode(name)); choices.append(label);
+    }
+    $("accept-confirm").textContent = "Create and publish";
+  } else if (conflict) {
+    $("confirm-title").textContent = "Overwrite published version?";
+    $("confirm-copy").textContent = roomName + " already has " + info.shot + " / " + info.task + " v" + info.version + ". Replace that version with this daily?";
+    $("accept-confirm").textContent = "Overwrite and publish";
+  } else {
+    $("confirm-title").textContent = "Create task “" + info.task + "”?";
+    $("confirm-copy").textContent = "Add this task to " + info.shot + " in " + roomName + " and publish the prepared daily.";
+    $("accept-confirm").textContent = "Create and publish";
+  }
+  dialog.returnValue = ""; dialog.showModal(); $("cancel-confirm").focus();
+  return new Promise(resolve => {
+    dialog.onclose = () => {
+      if (dialog.returnValue !== "confirm") return resolve(null);
+      if (create) return resolve({create_shot:true,tasks:[...choices.querySelectorAll("input:checked")].map(b => b.value)});
+      if (conflict) return resolve({overwrite:true,expected_version_id:revision});
+      resolve({tasks:[info.task]});
+    };
+  });
+}
+$("cancel-confirm").onclick = () => $("confirm-dialog").close();
+$("confirm-form").onsubmit = e => { e.preventDefault(); $("confirm-dialog").close("confirm"); };
+$("publish").onclick = () => run("Checking shot and version…", async () => {
+  const info = state.preview.metadata, room = $("room").value, roomName = $("room").selectedOptions[0].textContent;
+  const check = await call("preflight",{room,metadata:info});
+  let consent = {};
+  if (check.status !== "ready") {
+    if (!["missing_shot","missing_task","version_exists"].includes(check.status)) throw new Error("Unexpected publish check. Refresh the room and retry.");
+    consent = await confirmation(check,info,roomName);
+    if (!consent) return "Publish canceled. The preview is available.";
+  }
+  notify("Uploading the prepared daily…","busy");
+  await call("publish_prepared",{preview_id:state.preview.preview_id,room,...consent});
+  const message = info.shot + " / " + info.task + " v" + info.version + " published to " + roomName + ".";
+  try { await forgetPreview(); } catch { clearPlayer(); return message + " The local preview could not be removed."; }
+  return message;
+});
+for (const [value,name] of Object.entries(codecs)) option(preferences.codec,value,name);
+run("Starting publish engine…", async () => {
+  state.settings = await call("settings"); summary();
+  const path = await call("launch_input"); if (path) await inspect(path);
+  try { await fetchRooms(); } catch (error) {
+    if (!/sign.?in|log.?in|session|credential|auth|token|keychain/i.test(error.message)) throw error;
+  }
+});
