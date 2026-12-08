@@ -1,7 +1,7 @@
 use crate::{
-    catalog, command_json, config,
+    catalog, command_json,
     input::{resolve, Source},
-    setting, tool, DEFAULT_OCIO, DEFAULT_PATTERN,
+    setting, tool, DEFAULT_PATTERN,
 };
 use anyhow::{ensure, Context, Result};
 use exr::{
@@ -85,22 +85,44 @@ fn exr_header(path: &Path) -> Result<Value> {
             }
         }
     }
+    let mut tags = json!({});
     for (name, value) in layer.other.iter().chain(a.other.iter()) {
         let key = name.to_string().to_ascii_lowercase();
+        if key == "acesimagecontainerflag" && matches!(value, AttributeValue::I32(1)) {
+            extra["aces_container_space"] = json!("ACES2065-1");
+        }
         let k = match key.as_str() {
-            "ocio:colorspace" | "oiio:colorspace" | "colorspace" | "inputcolorspace" => {
-                "color_space"
-            }
             "shot" | "shotname" => "shot",
             "task" | "taskname" => "task",
             "version" => "version",
-            _ => continue,
+            _ => {
+                if let AttributeValue::Text(v) = value {
+                    tags[key] = json!(v.to_string());
+                }
+                continue;
+            }
         };
         match value {
             AttributeValue::Text(v) => extra[k] = json!(v.to_string()),
             AttributeValue::I32(v) => extra[k] = json!(v),
             _ => {}
         }
+    }
+    if let Some(value) = tag(
+        &tags,
+        &[
+            "ocio:colorspace",
+            "ocio:color_space",
+            "oiio:colorspace",
+            "colorspace",
+            "color_space",
+            "inputcolorspace",
+            "input_colorspace",
+            "nuke/input/colorspace",
+            "acescolorspace",
+        ],
+    ) {
+        extra["color_space"] = json!(value);
     }
     Ok(extra)
 }
@@ -124,15 +146,7 @@ fn numeric(v: &Value) -> Option<i64> {
     v.as_i64().or_else(|| v.as_str()?.parse().ok())
 }
 
-fn tag<'a>(tags: &'a Value, fields: &[&str]) -> Option<&'a str> {
-    tags.as_object()?.iter().find_map(|(k, v)| {
-        fields
-            .iter()
-            .any(|f| k.eq_ignore_ascii_case(f))
-            .then(|| v.as_str())
-            .flatten()
-    })
-}
+use crate::input_color::{self, tag};
 
 pub fn inspect(input: &Path, settings: &Value) -> Result<Value> {
     inspect_source(&resolve(input)?, settings)
@@ -232,51 +246,21 @@ pub(crate) fn inspect_source(s: &Source, settings: &Value) -> Result<Value> {
         .and_then(|v| v.trim_start_matches(['v', 'V']).parse::<i64>().ok())
         .or_else(|| numeric(&extra["version"]))
         .unwrap_or(1);
-    let rule = setting(&available, "file_rule");
-    let embedded = setting(&extra, "color_space")
-        .or_else(|| {
-            tag(
-                stream_tags,
-                &["ocio:colorspace", "input_colorspace", "colorspace"],
-            )
-        })
-        .or_else(|| {
-            tag(
-                tags,
-                &["ocio:colorspace", "output_colorspace", "colorspace"],
-            )
-        });
-    let transfer = setting(v, "color_transfer");
-    let standard = match transfer {
-        Some("smpte2084") => Some("Rec.2100-PQ - Display"),
-        Some("arib-std-b67") => Some("Rec.2100-HLG - Display"),
-        Some("bt709") => Some("Rec.1886 Rec.709 - Display"),
-        Some("iec61966-2-1") => Some("sRGB - Display"),
-        _ => None,
+    ensure!(
+        available["aliases"].is_object(),
+        "The OCIO runtime is outdated. Install the matching publisher runtime."
+    );
+    let (detected, detected_source) =
+        input_color::detected(&available, s.exr, &s.stem, &extra, v, tags);
+    let manual = setting(settings, "input_colorspace");
+    let requested = manual.unwrap_or(detected);
+    let canonical = input_color::resolve(&available, requested);
+    let color = canonical.unwrap_or(requested);
+    let color_source = if manual.is_some() {
+        "manual"
+    } else {
+        detected_source
     };
-    let candidates = [
-        (setting(settings, "input_colorspace"), "manual"),
-        (
-            rule.filter(|_| config(settings) != DEFAULT_OCIO),
-            "OCIO file rule",
-        ),
-        (embedded, "embedded color space"),
-        (setting(&extra, "chromaticity_space"), "EXR chromaticities"),
-        (standard, "video transfer metadata"),
-        (rule, "OCIO file rule"),
-        (
-            if s.exr {
-                setting(&available, "scene_linear")
-            } else {
-                Some("Rec.1886 Rec.709 - Display")
-            },
-            "assumed",
-        ),
-    ];
-    let (color, color_source) = candidates
-        .into_iter()
-        .find_map(|(s, label)| s.map(|s| (s, label)))
-        .context("Set an input color space")?;
     let rotation = v["side_data_list"]
         .as_array()
         .and_then(|a| a.iter().find_map(|s| s["rotation"].as_i64()))
@@ -303,11 +287,15 @@ pub(crate) fn inspect_source(s: &Source, settings: &Value) -> Result<Value> {
     let mut m = json!({
         "shot":shot,"task":task,"version":version,"origin_path":s.original,"sequence_pattern":s.pattern,
         "start_frame":start,"end_frame":start.checked_add(count-1).context("Frame range overflow")?,"frame_count":count,"fps":fps,"timecode":timecode,
-        "input_colorspace":color,"color_source":color_source,"width":width,"height":height,"rotation":rotation,"sample_aspect_ratio":aspect,
+        "detected_input_colorspace":detected,"detected_color_source":detected_source,
+        "input_colorspace":color,"color_source":color_source,"colorspace":color,"rrcolorspace":color,"width":width,"height":height,"rotation":rotation,"sample_aspect_ratio":aspect,
         "source_codec":v["codec_name"],"source_format":v["pix_fmt"],"color_transfer":v["color_transfer"],"color_matrix":v["color_space"],
         "color_range":v["color_range"],"color_primaries":v["color_primaries"],"video_stream_index":v["index"],
         "has_audio":p["streams"].as_array().is_some_and(|a|a.iter().any(|s|s["codec_type"]=="audio"))
     });
+    if canonical.is_none() {
+        m["color_warning"]=json!(format!("Input color space '{color}' is unavailable in this OCIO config. Select a configured input space before rendering."));
+    }
     if let Some(layer) = p["format"].get("duration") {
         m["duration_seconds"] = layer
             .as_str()

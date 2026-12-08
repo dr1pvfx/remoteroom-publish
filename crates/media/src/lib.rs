@@ -1,6 +1,7 @@
 //! Shared inspection and rendering for the desktop app and automation.
 mod hdr;
 mod input;
+mod input_color;
 mod probe;
 mod render;
 mod timecode;
