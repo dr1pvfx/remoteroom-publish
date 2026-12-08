@@ -187,11 +187,20 @@ jobs:
         shell: msys2 {0}
         run: bash packaging/portable-relink-windows.sh
       - name: Bundle signed offline WebView2 installer and validate
+        id: bundle
         env:
           RR_REUSE_NATIVE: ${{ steps.base.outputs.usable }}
           RR_REBUILD_HELPER: ${{ steps.base.outputs.helper_changed }}
         shell: pwsh
         run: ./packaging/portable-windows.ps1
+      - name: Retain packaged Windows candidate for diagnosis when the installed test fails
+        if: failure() && steps.bundle.outcome == 'failure' && hashFiles('dist/SHA256SUMS') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-diagnostic-candidate
+          path: dist/
+          retention-days: 2
+          compression-level: 0
       - uses: actions/upload-artifact@v4
         with:
           name: remoteroom-publish-windows-x64

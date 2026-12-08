@@ -39,10 +39,10 @@ $notes = Join-Path $app 'licenses/WebView2.txt'
 "Microsoft Edge WebView2 Evergreen Runtime; Microsoft Corporation. The original signed offline installer contains the runtime terms. https://developer.microsoft.com/microsoft-edge/webview2/" | Out-File $notes -Encoding utf8
 $zip = Join-Path (Join-Path $PWD 'dist') 'remoteroom-publish-windows-x64.zip'
 Compress-Archive -Path $app -DestinationPath $zip -CompressionLevel Optimal
+Get-ChildItem dist -File | Where-Object Name -ne 'SHA256SUMS' | Sort-Object Name | ForEach-Object {
+    "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
+} | Set-Content dist/SHA256SUMS -Encoding ascii
 $installed = Join-Path $env:RUNNER_TEMP 'Clean install test'
 Expand-Archive $zip -DestinationPath $installed
 python packaging/portable-smoke.py (Join-Path $installed 'remoteroom-publish-windows-x64')
 if ($LASTEXITCODE -ne 0) { throw 'Installed Windows smoke failed' }
-Get-ChildItem dist -File | Where-Object Name -ne 'SHA256SUMS' | Sort-Object Name | ForEach-Object {
-    "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant())  $($_.Name)"
-} | Set-Content dist/SHA256SUMS -Encoding ascii
