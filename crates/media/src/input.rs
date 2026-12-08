@@ -45,15 +45,29 @@ fn sample(input: &Path) -> Result<PathBuf> {
     };
     ensure!(width <= 18, "EXR frame padding exceeds 18 digits");
     let matches = Regex::new(&format!(
-        "^{}[0-9]{{{},}}{}$",
+        "^{}-?[0-9]{{{},}}{}$",
         regex::escape(&file[..marker.start()]),
-        width,
+        width.saturating_sub(1).max(1),
         regex::escape(&cap[3])
     ))?;
+    let pattern_prefix = &file[..marker.start()];
+    let suffix = &cap[3];
     fs::read_dir(dir)?
         .filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|p| p.is_file() && name(p).is_ok_and(|s| matches.is_match(s)))
+        .filter(|p| {
+            p.is_file()
+                && name(p).is_ok_and(|s| {
+                    matches.is_match(s)
+                        && s.strip_prefix(pattern_prefix)
+                            .and_then(|s| s.strip_suffix(suffix))
+                            .is_some_and(|s| {
+                                s.parse::<i64>()
+                                    .ok()
+                                    .is_some_and(|n| format!("{n:0width$}") == s)
+                            })
+                })
+        })
         .min()
         .context("The EXR pattern matches no files")
 }
@@ -87,16 +101,17 @@ pub fn resolve(input: &Path) -> Result<Source> {
         return Ok(source);
     }
     // A delimiter distinguishes a frame suffix from a version such as comp_v001.exr.
-    let seq = Regex::new(r"(?i)^(.*[._-]|)([0-9]+)(\.exr)$")?;
+    let seq = Regex::new(r"(?i)^((?:.*[._]|.*?-|))(-?[0-9]+)(\.exr)$")?;
     let Some(c) = seq.captures(name(&path)?) else {
         return Ok(source);
     };
     let prefix = &c[1];
-    let padding = c[2].len();
+    let mut padding = c[2].len();
     ensure!(padding <= 18, "EXR frame padding exceeds 18 digits");
     let suffix = &c[3];
     let dir = path.parent().context("Missing parent directory")?;
-    let mut frames = BTreeSet::new();
+    let fixed_width = c[2].trim_start_matches('-').starts_with('0');
+    let mut matches = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let filename = entry.file_name();
@@ -107,21 +122,31 @@ pub fn resolve(input: &Path) -> Result<Source> {
         else {
             continue;
         };
-        if !digits.bytes().all(|b| b.is_ascii_digit()) {
+        if !digits
+            .trim_start_matches('-')
+            .bytes()
+            .all(|b| b.is_ascii_digit())
+        {
             continue;
         }
         let Ok(n) = digits.parse::<i64>() else {
             continue;
         };
-        if format!("{:0padding$}", n) != digits || !entry.path().is_file() {
-            continue;
+        if entry.path().is_file() {
+            if !fixed_width {
+                padding = padding.min(digits.len());
+            }
+            matches.push((n, digits.to_string()));
         }
-        frames.insert(n);
     }
+    let frames: BTreeSet<_> = matches
+        .into_iter()
+        .filter_map(|(n, digits)| (format!("{n:0padding$}") == digits).then_some(n))
+        .collect();
     let first = *frames.first().context("Empty EXR sequence")?;
     let last = *frames.last().unwrap();
     ensure!(
-        last <= i32::MAX as i64,
+        first >= i32::MIN as i64 && last <= i32::MAX as i64,
         "Frame number exceeds FFmpeg's supported range"
     );
     let mut wanted = first;
@@ -141,4 +166,30 @@ pub fn resolve(input: &Path) -> Result<Source> {
     source.last_frame = last;
     source.stem = prefix.trim_end_matches(['.', '_', '-']).to_owned();
     Ok(source)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn unpadded_rollover_and_negative_frames() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        for n in [-2, -1, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10] {
+            fs::write(d.path().join(format!("shot.{n}.exr")), [])?;
+        }
+        let s = resolve(&d.path().join("shot.10.exr"))?;
+        assert_eq!((s.first_frame, s.last_frame), (-2, 10));
+        assert!(s.pattern.unwrap().ends_with("shot.%01d.exr"));
+        Ok(())
+    }
+    #[test]
+    fn padded_pattern_requires_correct_padding() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        fs::write(d.path().join("x.001.exr"), [])?;
+        assert!(resolve(&d.path().join("x.%04d.exr")).is_err());
+        fs::write(d.path().join("x.0001.exr"), [])?;
+        let s = resolve(&d.path().join("x.####.exr"))?;
+        assert_eq!(s.first.file_name().unwrap(), "x.0001.exr");
+        Ok(())
+    }
 }

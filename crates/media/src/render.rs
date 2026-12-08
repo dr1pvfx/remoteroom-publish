@@ -177,10 +177,20 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "This codec requires a .{container} output"
     );
     let catalog = colors(settings)?;
-    let display = setting(settings, "display")
+    let requested = setting(settings, "output_colorspace").unwrap_or("");
+    let output_display = catalog["displays"]
+        .as_array()
+        .and_then(|displays| displays.iter().find(|d| d["name"] == requested))
+        .and_then(|d| setting(d, "name"));
+    let display = output_display
+        .or_else(|| setting(settings, "display"))
         .or_else(|| setting(&catalog, "default_display"))
         .context("Config has no default display")?;
-    let target = setting(settings, "output_colorspace").unwrap_or("");
+    let target = if output_display.is_some() {
+        ""
+    } else {
+        requested
+    };
     let listed = catalog["displays"]
         .as_array()
         .and_then(|a| a.iter().find(|d| d["name"] == display));
@@ -191,6 +201,11 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
             } else {
                 None
             }
+        })
+        .or_else(|| {
+            (config(settings) == DEFAULT_OCIO
+                && matches!(display, "Rec.2100-PQ - Display" | "Rec.2100-HLG - Display"))
+            .then_some("ACES 2.0 - HDR 1000 nits (P3 D65)")
         })
         .or_else(|| listed?["views"].as_array()?.first()?.as_str())
         .unwrap_or("");
@@ -229,7 +244,7 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         transfer != "sdr" || hdr.encoder.is_empty(),
         "Mastering metadata requires HDR output"
     );
-    let (mut primaries, trc, mut matrix, mut zmatrix) = match transfer {
+    let (mut primaries, mut trc, mut matrix, mut zmatrix) = match transfer {
         "pq" => ("bt2020", "smpte2084", "bt2020nc", "2020_ncl"),
         "hlg" => ("bt2020", "arib-std-b67", "bt2020nc", "2020_ncl"),
         _ => (
@@ -243,6 +258,28 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
             "709",
         ),
     };
+    if !target.is_empty() {
+        let encoding = catalog["encodings"][target].as_str().unwrap_or("");
+        if matches!(encoding, "scene-linear" | "log") {
+            ensure!(
+                transfer == "sdr",
+                "A scene-linear or log color space cannot carry a PQ or HLG signal"
+            );
+            trc = if encoding == "scene-linear" {
+                "linear"
+            } else {
+                "unknown"
+            };
+            if !label.contains("709") && !label.contains("srgb") {
+                primaries = "unknown";
+            }
+        }
+        if label.contains("2020") {
+            primaries = "bt2020";
+            matrix = "bt2020nc";
+            zmatrix = "2020_ncl";
+        }
+    }
     if label.contains("p3") {
         primaries = "smpte432";
         if transfer == "sdr" {
@@ -533,8 +570,9 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "Encoded file lost its origin path"
     );
     ensure!(
-        video["color_transfer"] == trc
-            && video["color_primaries"] == primaries
+        (video["color_transfer"] == trc || (trc == "unknown" && video["color_transfer"].is_null()))
+            && (video["color_primaries"] == primaries
+                || (primaries == "unknown" && video["color_primaries"].is_null()))
             && video["color_space"] == matrix,
         "Encoder did not preserve the requested color tags"
     );
