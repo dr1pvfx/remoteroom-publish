@@ -1,4 +1,5 @@
 //! Shared inspection and rendering for the desktop app and automation.
+mod exr_pass;
 mod hdr;
 mod input;
 mod input_color;

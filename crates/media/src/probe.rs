@@ -6,7 +6,7 @@ use crate::{
 use anyhow::{ensure, Context, Result};
 use exr::{
     math::Vec2,
-    meta::{attribute::AttributeValue, MetaData},
+    meta::{attribute::AttributeValue, header::Header},
 };
 use regex::Regex;
 use serde_json::{json, Value};
@@ -21,10 +21,7 @@ pub(crate) fn rate(value: &str) -> Result<f64> {
     );
     Ok(n)
 }
-fn exr_header(path: &Path) -> Result<Value> {
-    let meta = MetaData::read_from_file(path, false).context("Cannot read OpenEXR header")?;
-    let header = meta.headers.first().context("EXR has no part")?;
-    ensure!(!header.deep, "Deep EXR requires a flat render");
+pub(crate) fn exr_header(header: &Header) -> Result<Value> {
     let a = &header.shared_attributes;
     let layer = &header.own_attributes;
     let mut extra = json!({});
@@ -111,6 +108,7 @@ fn exr_header(path: &Path) -> Result<Value> {
     if let Some(value) = tag(
         &tags,
         &[
+            "colorinteropid",
             "ocio:colorspace",
             "ocio:color_space",
             "oiio:colorspace",
@@ -166,7 +164,11 @@ pub(crate) fn inspect_source(
     settings: &Value,
     input_override: Option<&str>,
 ) -> Result<(Value, Value)> {
-    let p = ffprobe(&s.first)?;
+    let (p, extra, exr_info) = if s.exr {
+        crate::exr_pass::inspect(&s.first, setting(settings, "exr_pass"))?
+    } else {
+        (ffprobe(&s.first)?, json!({}), json!({}))
+    };
     let v = p["streams"]
         .as_array()
         .and_then(|a| {
@@ -175,11 +177,6 @@ pub(crate) fn inspect_source(
         })
         .context("Input has no video stream")?;
     let available = catalog(settings, Some(&s.first))?;
-    let extra = if s.exr {
-        exr_header(&s.first)?
-    } else {
-        json!({})
-    };
     let tags = &p["format"]["tags"];
     let stream_tags = &v["tags"];
     let fps = if s.exr {
@@ -311,6 +308,9 @@ pub(crate) fn inspect_source(
         "color_range":v["color_range"],"color_primaries":v["color_primaries"],"video_stream_index":v["index"],
         "has_audio":p["streams"].as_array().is_some_and(|a|a.iter().any(|s|s["codec_type"]=="audio"))
     });
+    m.as_object_mut()
+        .unwrap()
+        .extend(exr_info.as_object().unwrap().clone());
     if canonical.is_none() {
         m["color_warning"]=json!(format!("Input color space '{color}' is unavailable in this OCIO config. Select a configured input space before rendering."));
     }

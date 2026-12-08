@@ -1,6 +1,6 @@
 # Media engine
 
-The desktop, CLI and automation adapters share `inspect`, `render` and `colors`. The OCIO CPU processor operates on floating-point RGB frames. FFmpeg handles media decoding, YUV conversion, encoding and muxing. The pipeline streams between processes and writes one temporary movie beside the requested output. It verifies frame count, transfer characteristics, primaries, matrix and source path before publishing the local file.
+The desktop, CLI and automation adapters share `inspect`, `render` and `colors`. The OCIO CPU processor operates on floating-point RGB frames. The Rust OpenEXR reader decodes selected EXR channels. FFmpeg decodes movies, converts YUV, and encodes the daily. The pipeline streams between processes and writes one temporary movie beside the requested output. It verifies frame count, transfer characteristics, primaries, matrix and source path before publishing the local file.
 
 ### Color
 
@@ -29,7 +29,7 @@ The example describes a 1000-nit mastering display. Chromaticity coordinates use
 
 ### Sources and outputs
 
-Select a flat EXR beauty frame, a sequence pattern such as `shot_comp_v003.%04d.exr` or `shot_comp_v003.####.exr`, or a MOV/MP4 file. The engine verifies contiguous frame numbers. Movies use their video rate. EXRs use the configured FPS, their header FPS, or 24, in that order. The source path points to the selected frame or movie. The sequence pattern in the inspection result identifies the complete sequence.
+Select an EXR frame, a sequence pattern such as `shot_comp_v003.%04d.exr` or `shot_comp_v003.####.exr`, or a MOV/MP4 file. The engine verifies contiguous frame numbers. Movies use their video rate. EXRs use the configured FPS, their header FPS, or 24, in that order. The source path points to the selected frame or movie. The sequence pattern in the inspection result identifies the complete sequence.
 
 The filename expression uses named `shot`, `task` and `version` groups. Example for `sq010_sh020_comp_v003.1001.exr`:
 
@@ -46,7 +46,16 @@ The filename expression uses named `shot`, `task` and `version` groups. Example 
 
 ProRes 4444 preserves alpha. The engine converts associated EXR RGB to straight RGB for this output. Use `alpha_association: "straight"` for straight-alpha source material. Subsampled codecs pad odd dimensions to their nearest compatible size. The output preserves the first audio stream and the source timecode when available. Edit both frame numbers to relabel an entire range. Set a smaller range within the source bounds to trim video and audio. Source timecode advances with a trim. An explicit timecode overrides it. Variable-frame-rate movies produce constant-frame-rate dailies at their average rate.
 
-The engine reads the default flat RGB beauty part. Flatten deep data and extract other EXR parts or AOVs before publishing. Numbered sequence frames must share dimensions and color interpretation.
+### EXR parts, layers and views
+
+Inspection reads the EXR headers. It lists each RGB(A) pass, XYZ vector and scalar channel in `exr_passes`. Each item identifies its named part, layer, view, channel names, sample types, alpha, data window and display window. Blender interleaved layers, multipart files and stereo views use the same controls. Blender’s `colorInteropID=lin_rec709_scene` selects Linear Rec.709 (sRGB) in the bundled OCIO config.
+
+A plain RGB image opens directly. Blender files open on `ViewLayer.Combined` when available. Named Combined or beauty passes take priority over other color passes. Stereo files prefer the left eye. An ambiguous file returns the available passes and an `exr_pass_warning`. Choose a pass before rendering. To select a pass from a script, copy its exact `id` to `settings.exr_pass` or the per-shot `metadata.exr_pass` override.
+
+XYZ previews map X, Y and Z to R, G and B. Scalar previews copy their native value to all three components. Data previews use the OCIO data role. The display transform and output codec determine the visible range. The engine does not normalize depth or remap signed normals. The daily and upload metadata record `exr_pass` and `exr_selected_pass`, including the channels and view.
+
+The reader places each frame’s data window on its display canvas and clips overscan. Crop bounds can move within a sequence. The selected ID, channel names and sample types, display window, color metadata, frame rate and pixel aspect must remain compatible. The reader processes one frame at a time and decompresses blocks only for the selected part. Flat half, float and unsigned integer samples enter the transform as 32-bit floats. Use ZIP or PIZ for HTJ2K material. Flatten deep EXRs and upsample subsampled parts before publishing.
+
 
 ### Build and verification
 
@@ -56,7 +65,7 @@ cmake --build build/ocio --config Release
 cmake --install build/ocio --prefix build/runtime --config Release
 ```
 
-Use OCIO 2.5 or later. Place FFmpeg, FFprobe, rr-ocio and their platform dependencies in the runtime. FFmpeg needs the EXR decoder, zscale, libx264, libx265 and prores_ks. Packaged tools load from `runtime/bin` beside the executable. Developers can use `RR_RUNTIME_DIR` or put all three tools on PATH.
+Use OCIO 2.5 or later. Place FFmpeg, FFprobe, rr-ocio and their platform dependencies in the runtime. FFmpeg needs zscale, libx264, libx265 and prores_ks. Fixture generation also uses its EXR encoder. Packaged tools load from `runtime/bin` beside the executable. Developers can use `RR_RUNTIME_DIR` or put all three tools on PATH.
 
 Run the media integration tests with all three binaries on PATH.
 
