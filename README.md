@@ -11,7 +11,7 @@ Color-managed dailies from EXR sequences, ProRes movies and MP4s. Drop a render,
 ## From render to review
 
 1. Sign in through the website. Select a room with Shot Tracker and Media Browser enabled. The publisher remembers it.
-2. Drop a movie or one EXR frame. The inspector finds the sequence, shot, task, version, frame range, resolution, timecode and input color space.
+2. Drop a movie or one EXR frame. The inspector finds the sequence, shot, task, version, frame range, resolution, timecode and input color space. For Blender renders, check the selected render layer, pass and stereo view.
 3. Check the detected input color space and its source. An EXR with no color information in its header or filename defaults to **ACEScg**. You can override the space before processing.
 4. Choose **Process and preview**. Play the encoded daily inside the app. A compatibility preview is available when the system player cannot decode the chosen format.
 5. Choose **Publish**. Confirm shot creation and select its tasks when required. Replacing a version requires confirmation of its current media revision.
