@@ -152,10 +152,19 @@ jobs:
         with:
           path: ${{ runner.temp }}/rr-compiled-media
           key: windows-media-v1-${{ steps.abi.outputs.hash }}-${{ hashFiles('packaging/build-ffmpeg.sh', 'packaging/portable-windows-compile.sh', 'crates/media/native/**') }}
+          restore-keys: ${{ startsWith(steps.base.outputs.checkpoint_key, format('windows-media-v1-{0}-', steps.abi.outputs.hash)) && steps.base.outputs.checkpoint_key || '' }}
       - name: Compile Windows FFmpeg and OCIO helper
-        if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-hit != 'true'
+        if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-matched-key == ''
         shell: msys2 {0}
         run: bash packaging/portable-windows-compile.sh
+      - name: Rebuild current helper beside the checkpointed Windows FFmpeg
+        if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-matched-key != '' && steps.media.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: |
+          temp=$(cygpath -u "$RUNNER_TEMP")
+          cmake -S crates/media/native -B "$temp/current-helper" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/ucrt64
+          cmake --build "$temp/current-helper" --parallel 4
+          install -m 755 "$temp/current-helper/rr-ocio.exe" "$temp/rr-compiled-media/bin/rr-ocio.exe"
       - name: Save reusable native compilation before packaging
         if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
