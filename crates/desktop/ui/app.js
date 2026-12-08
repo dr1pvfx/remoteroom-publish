@@ -79,7 +79,10 @@ function base(path) { return path.split(/[\\/]/).pop(); }
 function summary() {
   const s = state.settings;
   $("format").textContent = codecs[s.codec === "h265" ? "hevc10" : s.codec] || "H.264";
-  $("output-transform").textContent = s.output_colorspace || [s.display,s.view].filter(Boolean).join(" / ") ||
+  const rendered = state.preview?.metadata;
+  const resolved = rendered && [rendered.output_colorspace,
+    rendered.output_colorspace === rendered.display && rendered.view].filter(Boolean).join(" / ");
+  $("output-transform").textContent = resolved || s.output_colorspace || [s.display,s.view].filter(Boolean).join(" / ") ||
     (s.ocio && !s.ocio.startsWith("ocio://") ? "First configured display and view" : "ACES 2.0 display transform");
   $("signal").textContent = signals[s.transfer || "sdr"];
 }
@@ -109,7 +112,7 @@ function clearPlayer() {
   $("source-inspection").open = true;
   state.preview = null; state.playable = false; state.compatibility = false;
   $("player").hidden = true; $("proxy").hidden = true; $("video").pause();
-  $("video").removeAttribute("src"); $("video").load(); buttons();
+  $("video").removeAttribute("src"); $("video").load(); summary(); buttons();
 }
 async function forgetPreview(discard = false) {
   const id = state.preview?.preview_id;
@@ -341,7 +344,7 @@ function showPlayer(prepared, external = false) {
   state.externalPreview = external;
   document.body.classList.add("reviewing"); $("source-heading").textContent = "Daily preview";
   $("source-inspection").open = false;
-  state.preview = prepared; state.compatibility = false; state.playable = false;
+  state.preview = prepared; state.compatibility = false; state.playable = false; summary();
   $("player-type").textContent = "Prepared daily"; $("proxy").hidden = false;
   $("player").hidden = false; $("video").src = prepared.playback_url; $("video").load();
 }
