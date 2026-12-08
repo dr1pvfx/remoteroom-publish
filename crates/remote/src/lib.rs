@@ -392,24 +392,54 @@ impl Api {
 
 // MCP and the local API keep this pool alive across calls, including OS trust
 // discovery, DNS resolution and TLS sessions.
-static HTTP: std::sync::LazyLock<reqwest::Result<Client>> = std::sync::LazyLock::new(|| {
+fn http_client(headers: reqwest::header::HeaderMap) -> reqwest::Result<Client> {
     Client::builder()
         .connect_timeout(Duration::from_secs(12))
         .timeout(Duration::from_secs(45))
         .redirect(Policy::none())
+        .default_headers(headers)
         .user_agent(concat!("remoteroom-publish/", env!("CARGO_PKG_VERSION")))
         .build()
-});
+}
+static HTTP: std::sync::LazyLock<reqwest::Result<Client>> =
+    std::sync::LazyLock::new(|| http_client(reqwest::header::HeaderMap::new()));
+
+fn client_for(origin: &Url) -> Result<Client> {
+    if let Some(path) = env::var_os("RR_DEV_ACCESS_TOKEN_FILE") {
+        ensure!(
+            origin.as_str() == "https://dev.remoteroom.io/",
+            "The dev Access grant requires the dev server"
+        );
+        let mut token = String::new();
+        File::open(path)?.take(32769).read_to_string(&mut token)?;
+        let token = token.trim();
+        ensure!(
+            !token.is_empty()
+                && token.len() <= 32768
+                && token
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_')),
+            "Invalid dev Access grant"
+        );
+        let mut header =
+            reqwest::header::HeaderValue::from_str(&format!("CF_Authorization={token}"))?;
+        header.set_sensitive(true);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert(reqwest::header::COOKIE, header);
+        return Ok(http_client(headers)?);
+    }
+    Ok(HTTP
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("Cannot initialize HTTPS: {error}"))?
+        .clone())
+}
 
 /// All remote operations share one request vocabulary across the CLI, UI, HTTP and MCP.
 /// Select the deployment with RR_SERVER_URL at process startup.
 pub fn run(op: &str, args: &Value) -> Result<Value> {
     let origin =
         origin(&env::var("RR_SERVER_URL").unwrap_or_else(|_| "https://remoteroom.io".to_owned()))?;
-    let http = HTTP
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("Cannot initialize HTTPS: {error}"))?
-        .clone();
+    let http = client_for(&origin)?;
     match op {
         "login" => auth::login(&http, &origin),
         "logout" => auth::logout(&http, &origin),
