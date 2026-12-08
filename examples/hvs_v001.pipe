@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "settings": {
-    "filename_pattern": "(?i)^(?P<shot>.+?)[_.-](?P<task>[^_.-]+)[_.-]v(?P<version>\\d+)(?:[_.-]\\d+)?$",
+    "filename_pattern": "(?i)^(?P<shot>.+?)[._-](?P<task>[^._-]+)[._-]v(?P<version>[0-9]+)(?:$|[._-])",
     "ocio": "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5",
     "codec": "h264",
     "input_colorspace": "",

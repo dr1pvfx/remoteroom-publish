@@ -6,12 +6,8 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub const STUDIO: &str = "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5";
-pub const PATTERN: &str =
-    r"(?i)^(?P<shot>.+?)[_.-](?P<task>[^_.-]+)[_.-]v(?P<version>\d+)(?:[_.-]\d+)?$";
-
 pub fn defaults() -> Value {
-    json!({"filename_pattern":PATTERN,"ocio":STUDIO,"codec":"h264","display":"","view":"","alpha_association":"",
+    json!({"filename_pattern":rr_media::DEFAULT_PATTERN,"ocio":rr_media::DEFAULT_OCIO,"codec":"h264","display":"","view":"","alpha_association":"",
         "output_colorspace":"","input_colorspace":"","exr_pass":"","transfer":"sdr","fps":"","hdr":{},"last_room":""})
 }
 

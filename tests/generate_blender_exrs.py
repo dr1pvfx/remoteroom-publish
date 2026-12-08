@@ -57,5 +57,6 @@ for version, interleaved, stereo in ((1, True, False), (2, False, False), (3, Fa
         fmt.views_format = "MULTIVIEW"
     for frame in (1001, 1002):
         scene.frame_set(frame)
+        bpy.data.objects["Cube"].location.x = 0.3 * (frame - 1001)
         scene.render.filepath = str(out / f"bl010_comp_v{version:03}.{frame}.exr")
         bpy.ops.render.render(write_still=True)
