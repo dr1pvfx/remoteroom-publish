@@ -30,6 +30,9 @@ with tempfile.TemporaryDirectory() as temp:
                                 check=True, timeout=100)
         return json.loads(result.stdout) if parse else result.stdout
 
+    gateway = call(tools / ("cloudflared" + ext), "--version").decode().strip()
+    assert "cloudflared version" in gateway.lower(), gateway
+    print("Verified bundled dev gateway:", gateway, flush=True)
     call(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "color=s=16x16", "-frames:v", "1",
          "-c:v", "libwebp", tmp / "codec-check.webp")
     assert call(ffprobe, "-v", "error", "-print_format", "json", "-show_streams",
