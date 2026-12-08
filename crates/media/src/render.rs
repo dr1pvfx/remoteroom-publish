@@ -105,7 +105,18 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "Output already exists: {}",
         output.display()
     );
-    let (original, catalog) = inspect_source(&s, settings, setting(metadata, "input_colorspace"))?;
+    let mut inspection_settings = settings.clone();
+    if let Some(id) = setting(metadata, "exr_pass") {
+        inspection_settings["exr_pass"] = json!(id);
+    }
+    let (original, catalog) = inspect_source(
+        &s,
+        &inspection_settings,
+        setting(metadata, "input_colorspace"),
+    )?;
+    if let Some(warning) = setting(&original, "exr_pass_warning") {
+        bail!("{warning}")
+    }
     if let Some(warning) = setting(&original, "color_warning") {
         bail!("{warning}");
     }
@@ -326,21 +337,7 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "-filter_threads",
         "2",
     ]);
-    if s.exr {
-        decoder.args(["-framerate", fps]);
-        if let Some(pattern) = &s.pattern {
-            decoder.args([
-                "-start_number",
-                &(s.first_frame + offset).to_string(),
-                "-i",
-                pattern,
-            ]);
-        } else {
-            decoder.arg("-i").arg(&s.first);
-        }
-    } else {
-        decoder.arg("-i").arg(&s.first);
-    }
+    decoder.arg("-i").arg(&s.first);
     let mut decode_filters = Vec::new();
     if !s.exr && (offset != 0 || count != total) {
         decode_filters.push(format!(
@@ -374,7 +371,11 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "pipe:1",
     ]);
     decoder.stdin(Stdio::null()).stdout(Stdio::piped());
-    let mut decoder = Process::spawn(decoder)?;
+    let mut decoder = if s.exr {
+        None
+    } else {
+        Some(Process::spawn(decoder)?)
+    };
     let mut transform = Command::new(tool("rr-ocio"));
     let association = setting(settings, "alpha_association").unwrap_or(if s.exr {
         "associated"
@@ -398,9 +399,38 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         association,
     ]);
     transform
-        .stdin(Stdio::from(decoder.child.stdout.take().unwrap()))
+        .stdin(match decoder.as_mut() {
+            Some(d) => Stdio::from(d.child.stdout.take().unwrap()),
+            None => Stdio::piped(),
+        })
         .stdout(Stdio::piped());
     let mut transform = Process::spawn(transform)?;
+    let exr_worker = if s.exr {
+        let sequence = crate::exr_pass::Sequence::new(
+            &s.first,
+            &original["exr_selected_pass"],
+            alpha,
+            association == "straight",
+        )?;
+        let frames = s.frames[offset as usize..(offset + count) as usize].to_vec();
+        let mut pipe = transform
+            .child
+            .stdin
+            .take()
+            .context("Missing OCIO input pipe")?;
+        Some(
+            std::thread::Builder::new()
+                .name("exr-reader".into())
+                .spawn(move || -> Result<()> {
+                    for frame in &frames {
+                        sequence.write_frame(frame, &mut pipe)?;
+                    }
+                    Ok(())
+                })?,
+        )
+    } else {
+        None
+    };
     let dir = output
         .parent()
         .filter(|v| !v.as_os_str().is_empty())
@@ -547,6 +577,18 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
     ] {
         enc.args(["-metadata", &format!("{key}={}", strings(&m[key]))]);
     }
+    for key in [
+        "exr_pass",
+        "exr_part",
+        "exr_layer",
+        "exr_view",
+        "exr_channels",
+        "exr_selected_pass",
+    ] {
+        if let Some(value) = m.get(key) {
+            enc.args(["-metadata", &format!("{key}={}", strings(value))]);
+        }
+    }
     for (key, value) in [("output_colorspace", encoded), ("ocio_view", view)] {
         enc.args(["-metadata", &format!("{key}={value}")]);
     }
@@ -559,9 +601,19 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
     // A consumer that fails closes its input. The producer receives EPIPE.
     let (enc_status, enc_log) = encoder.wait()?;
     let (transform_status, transform_log) = transform.wait()?;
-    let (dec_status, dec_log) = decoder.wait()?;
+    if let Some(task) = exr_worker {
+        task.join()
+            .map_err(|_| anyhow::anyhow!("EXR decoder terminated unexpectedly"))??;
+    }
+    let (decoded, dec_log) = match decoder.as_mut() {
+        Some(decoder) => {
+            let (status, log) = decoder.wait()?;
+            (status.success(), log)
+        }
+        None => (true, String::new()),
+    };
     ensure!(
-        enc_status.success() && transform_status.success() && dec_status.success(),
+        enc_status.success() && transform_status.success() && decoded,
         "Render failed. Decode: {dec_log} OCIO: {transform_log} Encode: {enc_log}"
     );
     hdr.write_container(tmp.path())?;
@@ -599,6 +651,21 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         verified["format"]["tags"]["output_colorspace"] == encoded,
         "Encoded file lost its output color space"
     );
+    if s.exr {
+        ensure!(
+            verified["format"]["tags"]["exr_pass"] == m["exr_pass"],
+            "Encoded file lost its selected EXR pass"
+        );
+        let embedded: Value = serde_json::from_str(
+            verified["format"]["tags"]["exr_selected_pass"]
+                .as_str()
+                .context("Encoded file lost its EXR channel provenance")?,
+        )?;
+        ensure!(
+            embedded == m["exr_selected_pass"],
+            "Encoded file changed its EXR channel provenance"
+        );
+    }
     tmp.persist_noclobber(output).map_err(|e| e.error)?;
     m["width"] = json!(w);
     m["height"] = json!(h);

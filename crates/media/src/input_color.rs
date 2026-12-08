@@ -18,6 +18,15 @@ const EXR_NAMES: &[(&str, &[&str])] = &[
             "AP0",
         ],
     ),
+    (
+        "Linear Rec.709 (sRGB)",
+        &[
+            "Linear Rec.709 (sRGB)",
+            "lin_rec709_scene",
+            "lin_rec709",
+            "Linear Rec.709",
+        ],
+    ),
     ("ACEScct", &["ACEScct", "ACES - ACEScct"]),
     ("ACEScc", &["ACEScc", "ACES - ACEScc"]),
 ];
@@ -166,6 +175,10 @@ pub fn detected<'a>(
     // The movie's output tag describes its current pixels. Its source-color
     // tags describe the previous render and must never be applied a second time.
     let candidates = [
+        (
+            (header["data_pass"] == true).then_some("data"),
+            "EXR data pass",
+        ),
         (movie_output, "published output color space"),
         (specific, "OCIO file rule"),
         (embedded, "embedded color space"),

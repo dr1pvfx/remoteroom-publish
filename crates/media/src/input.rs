@@ -8,6 +8,7 @@ use std::{
 
 pub struct Source {
     pub first: PathBuf,
+    pub frames: Vec<PathBuf>,
     pub original: PathBuf,
     pub pattern: Option<String>,
     pub first_frame: i64,
@@ -90,6 +91,7 @@ pub fn resolve(input: &Path) -> Result<Source> {
         .to_owned();
     let mut source = Source {
         first: path.clone(),
+        frames: vec![path.clone()],
         original: path.clone(),
         pattern: None,
         first_frame: 0,
@@ -155,6 +157,9 @@ pub fn resolve(input: &Path) -> Result<Source> {
         }
     }
     source.first = dir.join(format!("{prefix}{first:0padding$}{suffix}"));
+    source.frames = (first..=last)
+        .map(|n| dir.join(format!("{prefix}{n:0padding$}{suffix}")))
+        .collect();
     source.pattern = Some(format!(
         "{}%0{padding}d{suffix}",
         dir.join(prefix).to_string_lossy().replace('%', "%%")
