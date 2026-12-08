@@ -31,10 +31,10 @@ fn reply(request: &Value) -> Option<Value> {
     let params = &request["params"];
     Some(match request["method"].as_str() {
         Some("initialize") => {
-            let version = match params["protocolVersion"].as_str() {
-                Some(s @ ("2025-11-25" | "2025-06-18" | "2025-03-26" | "2024-11-05")) => s,
-                _ => "2025-11-25",
-            };
+            let version = params["protocolVersion"]
+                .as_str()
+                .filter(|s| ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"].contains(s))
+                .unwrap_or("2025-11-25");
             ok(
                 id,
                 json!({"protocolVersion":version,"capabilities":{"tools":{}},"serverInfo":{"name":"remoteroom-publish","version":env!("CARGO_PKG_VERSION")},"instructions":"Use inspect, prepare, preflight and publish_prepared for reviewed dailies. Publish only after explicit shot, task or overwrite decisions."}),

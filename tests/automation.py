@@ -54,7 +54,9 @@ with tempfile.TemporaryDirectory() as work:
     src.unlink()
     record = call("get_preview", {"preview_id":preview_id})
     assert record["metadata"]["task"] == "lighting" and record["sha256"] == prepared["sha256"]
-    output.write_bytes(output.read_bytes()+b"changed")
+    data=bytearray(output.read_bytes())
+    data[-1] ^= 0x80  # A size check alone cannot detect this edit.
+    output.write_bytes(data)
     error = call("publish_prepared", {"preview_id":preview_id,"room":"local-test-room"}, False)
     assert "changed after rendering" in error
     call("discard_preview", {"preview_id":preview_id})

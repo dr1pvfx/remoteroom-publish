@@ -52,10 +52,7 @@ fn check_preflight(args: &Value) -> Result<Value> {
         Some("version_exists")
             if args["overwrite"] == true
                 && check["expected_version_id"].is_string()
-                && args["expected_version_id"] == check["expected_version_id"] =>
-        {
-            ()
-        }
+                && args["expected_version_id"] == check["expected_version_id"] => {}
         _ => bail!(
             "Publish requires a decision. {}",
             serde_json::to_string(&check)?
@@ -112,11 +109,10 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             rr_remote::run(op, &request)
         }
         "publish_prepared" => {
-            preview::with_prepared(string(args, "preview_id")?, true, |prepared| {
+            preview::with_upload_file(string(args, "preview_id")?, |prepared, staged| {
                 let mut request = with_room(args)?;
                 request["metadata"] = prepared["metadata"].clone();
-                request["output"] = prepared["output"].clone();
-                check_preflight(&request)?;
+                request["output"] = json!(staged);
                 let receipt = rr_remote::run("upload", &request)?;
                 let _ = settings::stored(Some(&json!({"last_room":request["room"]})));
                 Ok(

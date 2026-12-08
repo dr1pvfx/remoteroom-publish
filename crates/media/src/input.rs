@@ -149,12 +149,10 @@ pub fn resolve(input: &Path) -> Result<Source> {
         first >= i32::MIN as i64 && last <= i32::MAX as i64,
         "Frame number exceeds FFmpeg's supported range"
     );
-    let mut wanted = first;
-    for n in frames {
+    for (wanted, n) in (first..=last).zip(frames) {
         if n != wanted {
             bail!("Missing EXR frame {wanted}");
         }
-        wanted += 1;
     }
     source.first = dir.join(format!("{prefix}{first:0padding$}{suffix}"));
     source.pattern = Some(format!(

@@ -134,6 +134,26 @@ pub fn with_prepared<T>(
     action(&record)
 }
 
+/// Snapshot the file before upload so a viewer or filesystem tool cannot replace
+/// a validated path between its digest check and the HTTP client's open call.
+pub fn with_upload_file<T>(id: &str, action: impl FnOnce(&Value, &Path) -> Result<T>) -> Result<T> {
+    with_prepared(id, false, |record| {
+        let source = Path::new(engine::string(record, "output")?);
+        let stage = tempfile::Builder::new()
+            .prefix(".upload-")
+            .tempdir_in(source.parent().context("Missing preview directory")?)?;
+        let path = stage
+            .path()
+            .join(source.file_name().context("Missing daily filename")?);
+        fs::copy(source, &path).context("Could not stage the reviewed daily for upload")?;
+        ensure!(
+            record["sha256"] == hash(&path)?,
+            "The daily changed after rendering. Process it again before publishing."
+        );
+        action(record, &path)
+    })
+}
+
 pub fn discard(id: &str) -> Result<Value> {
     let dir = dir_for(id)?;
     let file = OpenOptions::new()
