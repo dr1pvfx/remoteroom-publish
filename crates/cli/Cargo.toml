@@ -1,0 +1,21 @@
+[package]
+name = "remoteroom-publish"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4.5", features = ["derive"] }
+directories = "6"
+fs2 = "0.4"
+regex = "1"
+rr-media = { path = "../media" }
+rr-remote = { path = "../remote" }
+serde_json = "1"
+subtle = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread", "net"] }
+sha2 = "0.10"
+uuid = {version="1", features=["v4"]}

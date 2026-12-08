@@ -1,0 +1,12 @@
+[workspace]
+members = ["crates/cli", "crates/media", "crates/remote", "crates/desktop"]
+resolver = "2"
+
+[profile.release]
+strip = "debuginfo"
+
+[profile.dev]
+debug = 0
+
+[profile.test]
+debug = 0
