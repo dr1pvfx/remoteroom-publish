@@ -37,7 +37,7 @@ The inspector returns `detected_input_colorspace` and `detected_color_source`. A
 
 ### Select a Blender render pass
 
-Drop any frame into the desktop app. The pass menu lists the render layers, passes and views found in that file. Choose the combination you want, then use **Process and preview**. Each daily represents one selected pass and view.
+Drop any frame into the desktop app. The pass menu lists the render layers, passes and views found in that file. Choose the combination you want, then use **Process and preview**. Each daily represents one selected pass and view. [OpenEXR multi-view conventions](https://openexr.com/en/latest/MultiViewOpenEXR.html)
 
 ```sh
 remoteroom-publish inspect bl010_comp_v001.1001.exr | jq -r '.exr_passes[] | [.id, .label] | @tsv'
@@ -46,7 +46,7 @@ remoteroom-publish prepare bl010_comp_v001.1001.exr --exr-pass "$PASS_ID"
 
 Set `PASS_ID` to the ID beside the desired label. In an MCP or HTTP request, use `metadata.exr_pass` for one source. A show preset can set `settings.exr_pass` for a recurring layer layout. The prepared daily and room record retain the selected pass.
 
-Blender can store `colorInteropID` separately on each part. A beauty pass tagged `lin_rec709_scene` shows **Linear Rec.709 (sRGB)** with the bundled ACES config. An untagged EXR with no filename match shows **ACEScg**. [OpenEXR multi-view conventions](https://openexr.com/en/latest/MultiViewOpenEXR.html)
+Blender can store `colorInteropID` separately on each part. A beauty pass tagged `lin_rec709_scene` shows **Linear Rec.709 (sRGB)** with the bundled ACES config. An untagged EXR with no filename match shows **ACEScg**.
 
 Use `--display` and `--view` for a display transform. A named `--output-colorspace` selects a color-space transform or a display name recognized by the config. Consult the list from `colors`. Supply `--master-display`, `--max-cll`, `--max-fall`, `--hdr-primaries` and `--hdr-matrix` when the mastering information is known. A custom config needs signal tags that match its transform.
 
