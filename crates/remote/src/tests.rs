@@ -86,7 +86,8 @@ fn receipt() -> Value {
 }
 fn args() -> Value {
     // The test executable is not transmitted. Use our small source file as known fixture bytes.
-    json!({"room":"r","metadata":{"origin_path":"/plates/shot.exr","shot":"sh010","task":"comp","version":3},
+    json!({"room":"r","metadata":{"origin_path":"/plates/shot.exr","shot":"sh010","task":"comp","version":3,
+        "input_colorspace":"ACEScg","output_colorspace":"Rec.1886 Rec.709 - Display","start_frame":1001,"end_frame":1012},
         "output":Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml")})
 }
 
@@ -98,11 +99,16 @@ fn confirmation_binds_exact_media_revision_and_source_metadata() {
         "if-match: \"old\"",
         "origin_path",
         "/plates/shot.exr",
+        "\"colorspace\":\"ACEScg\"",
+        "\"output_colorspace\":\"Rec.1886 Rec.709 - Display\"",
+        "\"startFrame\":1001",
+        "\"endFrame\":1012",
         "name=\"file\"",
         "name=\"shotId\"",
     ];
     let (api, server) = server(vec![exists("old"), upload]);
     let mut request = args();
+    request["metadata"]["colorspace"] = json!("stale label");
     request["expected_version_id"] = json!("old");
     request["overwrite"] = json!(true);
     let done = api
@@ -137,7 +143,9 @@ fn missing_shot_and_selected_tasks_created_together() {
         "/api/v1/shot-tracker/config",
         json!({"data":{"ayonSettings":{"taskNames":[{"name":"lighting"},{"name":"comp"}]}}}),
     );
-    let (api, worker) = server(vec![lookup, cfg, create, step("POST", UPLOAD, receipt())]);
+    let mut upload = step("POST", UPLOAD, receipt());
+    upload.contains = vec!["\"colorspace\":\"ACEScg\""];
+    let (api, worker) = server(vec![lookup, cfg, create, upload]);
     let mut a = args();
     a["create_shot"] = json!(true);
     a["tasks"] = json!(["comp", "lighting"]);

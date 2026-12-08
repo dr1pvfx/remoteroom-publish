@@ -284,8 +284,16 @@ impl Api {
             .and_then(|n| n.to_str())
             .context("Invalid daily filename")?
             .to_owned();
-        let source = string(&args["metadata"], "origin_path")?;
-        ensure!(!source.is_empty(), "Source path is required");
+        let mut metadata = args["metadata"].clone();
+        string(&metadata, "origin_path")?;
+        // The shot tracker promotes this key to the room's Colorspace field.
+        // Older saved previews already contain the input used for their encode.
+        metadata["colorspace"] = json!(string(&metadata, "input_colorspace")?);
+        for (frame, promoted) in [("start_frame", "startFrame"), ("end_frame", "endFrame")] {
+            if let Some(value) = metadata[frame].as_i64() {
+                metadata[promoted] = json!(value);
+            }
+        }
         let overwrite = args["overwrite"] == true;
         let expected = args["expected_version_id"].as_str();
         let mut p = self.preflight(t)?;
@@ -353,7 +361,7 @@ impl Api {
             .text("type", "shot")
             .text("taskName", t.task.to_owned())
             .text("version", t.version.to_string())
-            .text("mediaMetadata", serde_json::to_string(&args["metadata"])?);
+            .text("mediaMetadata", serde_json::to_string(&metadata)?);
         if let Some(seq) = t.sequence {
             form = form.text("sequenceId", seq.to_owned());
         }

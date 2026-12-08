@@ -30,12 +30,33 @@ pub fn effective(args: &Value) -> Result<Value> {
 
 pub fn inspect(args: &Value, settings: &Value) -> Result<Value> {
     let path = Path::new(string(args, "input")?);
-    let mut metadata = rr_media::inspect(path, settings)?;
-    let source = metadata["origin_path"].clone();
-    if let Some(changes) = args.get("metadata") {
-        metadata = settings::merge(&metadata, changes)?;
+    let detected = rr_media::inspect(path, settings)?;
+    let Some(changes) = args.get("metadata") else {
+        return Ok(detected);
+    };
+    let mut metadata = settings::merge(&detected, changes)?;
+    // Detection and its evidence always come from the file and active config.
+    for key in [
+        "origin_path",
+        "detected_input_colorspace",
+        "detected_color_source",
+        "color_source",
+    ] {
+        metadata[key] = detected[key].clone();
     }
-    metadata["origin_path"] = source;
+    if let Some(selected) = changes["input_colorspace"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        metadata["input_colorspace"] = json!(selected);
+        if detected["input_colorspace"] != selected {
+            metadata["color_source"] = json!("manual");
+        }
+    } else {
+        metadata["input_colorspace"] = detected["input_colorspace"].clone();
+    }
+    metadata["colorspace"] = metadata["input_colorspace"].clone();
     Ok(metadata)
 }
 

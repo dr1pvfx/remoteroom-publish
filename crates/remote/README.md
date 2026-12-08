@@ -11,7 +11,9 @@ The canary website is `https://dev.remoteroom.io`. The app includes cloudflared 
 | `preflight` | `room`, `metadata` | `status`, `shot_id`, `task_id`, `expected_version_id`, `available_tasks` |
 | `upload` | Preflight inputs, `output` and confirmed decisions | Server receipt containing `shot`, `task`, `daily`, `media` |
 
-Metadata requires `shot`, `task` and an integer `version`. Upload also requires `origin_path`. If multiple sequences contain the same shot name, set `metadata.sequence_id` to the sequence ID or `root`.
+Metadata requires `shot`, `task` and an integer `version`. Upload also requires `origin_path` and the approved `input_colorspace`. If multiple sequences contain the same shot name, set `metadata.sequence_id` to the sequence ID or `root`.
+
+The room's **Colorspace** field records the input used to process the daily. The upload sends it as `mediaMetadata.colorspace`. The daily also records `detected_input_colorspace`, `detected_color_source`, `input_colorspace`, `color_source` and `output_colorspace`. A manual override preserves the original detection. The file's video signal tags describe its encoded output.
 
 | Preflight status | Publish decision |
 | --- | --- |
