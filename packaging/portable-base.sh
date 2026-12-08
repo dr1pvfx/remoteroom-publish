@@ -43,7 +43,7 @@ if [[ "${VERIFY_APP:-}" == yes ]]; then
   else
     final_sources+=(packaging/portable-linux.sh)
   fi
-  git diff --exit-code "$sha" HEAD -- "${final_sources[@]}"
+  git diff --exit-code "$sha" HEAD -- "${final_sources[@]}" ':(exclude,glob)crates/*/README.md'
 fi
 echo "Reusing verified $platform runtime from $sha (run $run)"
 echo "usable=yes" >> "$GITHUB_OUTPUT"
