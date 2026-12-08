@@ -14,11 +14,22 @@ install -m 755 target/release/remoteroom-publish{,-desktop} "$app/"
 if [[ "${RR_REUSE_NATIVE:-}" == yes ]]; then
   input="$temp/native-input"
   (cd "$input" && sha256sum -c SHA256SUMS)
-  dpkg-deb -x "$input/remoteroom-publish-linux-x64.deb" "$temp/earlier-canary"
+  if ! test -d "$temp/earlier-canary/opt/remoteroom-publish/runtime"; then
+    dpkg-deb -x "$input/remoteroom-publish-linux-x64.deb" "$temp/earlier-canary"
+  fi
   earlier="$temp/earlier-canary/opt/remoteroom-publish"
   cp -a "$earlier/runtime/." "$runtime/"
   cp -a "$earlier/licenses/native/." "$app/licenses/native/"
-  cp "$input/remoteroom-publish-linux-x64-sources.tar.gz" "$project/dist/"
+  if [[ "${RR_REBUILD_HELPER:-}" == yes ]]; then
+    install -m 755 "$temp/relinked-helper/rr-ocio" "$runtime/bin/rr-ocio"
+    patchelf --set-rpath '$ORIGIN/../lib' "$runtime/bin/rr-ocio"
+    linkage=$(ldd -r "$runtime/bin/rr-ocio")
+    [[ "$linkage" != *'not found'* && "$linkage" != *'undefined symbol'* ]]
+    [[ "$linkage" == *"$runtime/bin/../lib/libOpenColorIO."* || "$linkage" == *"$runtime/lib/libOpenColorIO."* ]]
+    python3 packaging/portable-helper-sources.py "$input" "$project/dist" linux
+  else
+    cp "$input/remoteroom-publish-linux-x64-sources.tar.gz" "$project/dist/"
+  fi
 else
   install -m 755 "$prefix/bin/"{ffmpeg,ffprobe,rr-ocio} "$runtime/bin/"
   cp "$prefix/share/source/"* "$src/"

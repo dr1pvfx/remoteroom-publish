@@ -17,7 +17,13 @@ if ($env:RR_REUSE_NATIVE -eq 'yes') {
     Copy-Item target/x86_64-pc-windows-msvc/release/remoteroom-publish.exe $app
     Copy-Item target/x86_64-pc-windows-msvc/release/remoteroom-publish-desktop.exe $app
     New-Item dist -ItemType Directory -Force | Out-Null
-    Copy-Item "$inbox/remoteroom-publish-windows-x64-sources.tar.gz" dist
+    if ($env:RR_REBUILD_HELPER -eq 'yes') {
+        Copy-Item "$env:RUNNER_TEMP/relinked-helper/rr-ocio.exe" "$app/runtime/bin/rr-ocio.exe" -Force
+        python packaging/portable-helper-sources.py $inbox dist windows
+        if ($LASTEXITCODE -ne 0) { throw 'Updated helper source bundling failed' }
+    } else {
+        Copy-Item "$inbox/remoteroom-publish-windows-x64-sources.tar.gz" dist
+    }
 }
 python packaging/gateway.py "$app/runtime/bin" "$app/licenses"
 if ($LASTEXITCODE -ne 0) { throw 'Verified dev gateway installation failed' }

@@ -71,11 +71,15 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$RUNNER_TEMP/native" -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/native"
           cmake --build "$RUNNER_TEMP/helper" --parallel 4
           cmake --install "$RUNNER_TEMP/helper"
+      - name: Rebuild changed helper against the verified Linux OCIO runtime
+        if: steps.base.outputs.usable == 'yes' && steps.base.outputs.helper_changed == 'yes'
+        run: bash packaging/portable-relink-linux.sh
       - name: Build Rust desktop and command line
         run: cargo build --release --locked --workspace -j 4
       - name: Build Debian package with corresponding source
         env:
           RR_REUSE_NATIVE: ${{ steps.base.outputs.usable }}
+          RR_REBUILD_HELPER: ${{ steps.base.outputs.helper_changed }}
         run: bash packaging/portable-linux.sh
       - name: Install and verify the Debian artifact
         run: |
@@ -125,7 +129,7 @@ jobs:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc -j 4
       - uses: msys2/setup-msys2@v2
-        if: steps.base.outputs.usable != 'yes'
+        if: steps.base.outputs.usable != 'yes' || steps.base.outputs.helper_changed == 'yes'
         with:
           msystem: UCRT64
           update: true
@@ -162,9 +166,14 @@ jobs:
         if: steps.base.outputs.usable != 'yes'
         shell: msys2 {0}
         run: bash packaging/portable-windows.sh
+      - name: Rebuild changed helper against the verified Windows OCIO runtime
+        if: steps.base.outputs.usable == 'yes' && steps.base.outputs.helper_changed == 'yes'
+        shell: msys2 {0}
+        run: bash packaging/portable-relink-windows.sh
       - name: Bundle signed offline WebView2 installer and validate
         env:
           RR_REUSE_NATIVE: ${{ steps.base.outputs.usable }}
+          RR_REBUILD_HELPER: ${{ steps.base.outputs.helper_changed }}
         shell: pwsh
         run: ./packaging/portable-windows.ps1
       - uses: actions/upload-artifact@v4
