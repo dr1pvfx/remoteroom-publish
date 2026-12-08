@@ -188,33 +188,6 @@ fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn discard_preserves_active_work_and_can_resume_after_retirement() -> Result<()> {
-        let root = tempfile::tempdir()?;
-        let preview = root.path().join("prepared");
-        fs::create_dir(&preview)?;
-        let record = preview.join("record.json");
-        fs::write(&record, b"{}")?;
-        let lease = File::create(preview.join("lease"))?;
-        FileExt::lock_exclusive(&lease)?;
-        assert!(remove_preview(&preview).is_err());
-        assert!(record.is_file());
-        drop(lease);
-        remove_preview(&preview)?;
-        assert!(!preview.exists());
-        remove_preview(&preview)?;
-        fs::create_dir(&preview)?;
-        fs::write(preview.join("daily.mp4"), b"retired")?;
-        remove_preview(&preview)?;
-        assert!(!preview.exists());
-        Ok(())
-    }
-}
-
 fn ffmpeg() -> Result<PathBuf> {
     let exe = std::env::current_exe()?;
     let runtime = std::env::var_os("RR_RUNTIME_DIR")
@@ -406,4 +379,31 @@ pub fn control_review(args: &Value) -> Result<Value> {
             .unwrap_or("Window rejected the playback command")
     );
     Ok(value["result"].clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discard_preserves_active_work_and_can_resume_after_retirement() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let preview = root.path().join("prepared");
+        fs::create_dir(&preview)?;
+        let record = preview.join("record.json");
+        fs::write(&record, b"{}")?;
+        let lease = File::create(preview.join("lease"))?;
+        FileExt::lock_exclusive(&lease)?;
+        assert!(remove_preview(&preview).is_err());
+        assert!(record.is_file());
+        drop(lease);
+        remove_preview(&preview)?;
+        assert!(!preview.exists());
+        remove_preview(&preview)?;
+        fs::create_dir(&preview)?;
+        fs::write(preview.join("daily.mp4"), b"retired")?;
+        remove_preview(&preview)?;
+        assert!(!preview.exists());
+        Ok(())
+    }
 }
