@@ -8,11 +8,16 @@ on:
         type: choice
         options: [both, linux, windows]
         default: both
+      native_from_run:
+        description: Optional canary run ID containing a verified native media runtime
+        type: string
+        required: false
   push:
     branches: [canary-build]
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   linux:
@@ -24,6 +29,22 @@ jobs:
       RR_BUILD_JOBS: "4"
     steps:
       - uses: actions/checkout@v4
+      - name: Check native media inputs against the earlier canary
+        if: inputs.native_from_run != ''
+        id: base
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.native_from_run }}
+        run: bash packaging/portable-base.sh linux
+      - name: Download verified native media payload
+        if: steps.base.outputs.usable == 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_from_run }}
+          name: remoteroom-publish-linux-x64
+          path: ${{ runner.temp }}/native-input
       - name: Install native dependencies
         run: |
           sudo sed -i -E 's/^Types: deb$/Types: deb deb-src/' /etc/apt/sources.list.d/ubuntu.sources
@@ -34,7 +55,11 @@ jobs:
             libwebkit2gtk-4.1-dev libgtk-3-dev libdbus-1-dev libssl-dev patchelf xdotool xvfb xauth \
             gstreamer1.0-libav gstreamer1.0-plugins-good
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build embedded FFmpeg and OpenColorIO
+        if: steps.base.outputs.usable != 'yes'
         run: |
           bash packaging/build-ffmpeg.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/ffbuild"
           bash packaging/build-ocio-linux.sh "$RUNNER_TEMP/native" "$RUNNER_TEMP/ociobuild"
@@ -45,6 +70,8 @@ jobs:
       - name: Build Rust desktop and command line
         run: cargo build --release --locked --workspace -j 4
       - name: Build Debian package with corresponding source
+        env:
+          RR_REUSE_NATIVE: ${{ steps.base.outputs.usable }}
         run: bash packaging/portable-linux.sh
       - name: Install and verify the Debian artifact
         run: |
@@ -69,12 +96,32 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - name: Check native media inputs against the earlier canary
+        if: inputs.native_from_run != ''
+        id: base
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.native_from_run }}
+        run: bash packaging/portable-base.sh windows
+      - name: Download verified native media payload
+        if: steps.base.outputs.usable == 'yes'
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.native_from_run }}
+          name: remoteroom-publish-windows-x64
+          path: ${{ runner.temp }}/native-input
+      - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true
       - name: Build native Windows desktop and command line
         shell: pwsh
         env:
           RUSTFLAGS: -C target-feature=+crt-static
         run: cargo build --workspace --release --locked --target x86_64-pc-windows-msvc -j 4
       - uses: msys2/setup-msys2@v2
+        if: steps.base.outputs.usable != 'yes'
         with:
           msystem: UCRT64
           update: true
@@ -85,9 +132,12 @@ jobs:
             mingw-w64-ucrt-x86_64-opencolorio mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265
             mingw-w64-ucrt-x86_64-zimg mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-zlib
       - name: Build and collect the Windows media runtime
+        if: steps.base.outputs.usable != 'yes'
         shell: msys2 {0}
         run: bash packaging/portable-windows.sh
       - name: Bundle signed offline WebView2 installer and validate
+        env:
+          RR_REUSE_NATIVE: ${{ steps.base.outputs.usable }}
         shell: pwsh
         run: ./packaging/portable-windows.ps1
       - uses: actions/upload-artifact@v4
