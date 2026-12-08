@@ -118,6 +118,8 @@ async function forgetPreview(discard = false) {
 }
 function showColorEvidence(info) {
   $("color-evidence").hidden = false;
+  $("color-warning").textContent = info.color_warning || "";
+  $("color-warning").hidden = !info.color_warning;
   // Older saved previews only recorded the source of the effective value.
   const legacyDetection = !info.detected_input_colorspace && info.color_source &&
     !/manual|override|user/i.test(info.color_source);

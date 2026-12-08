@@ -44,12 +44,12 @@
 </div>
 <section class="input-color section-line" aria-label="Source color">
 <label for="input-color">Selected input color space</label>
-<input id="input-color" name="input_colorspace" list="spaces" autocomplete="off" aria-describedby="color-evidence" required>
+<input id="input-color" name="input_colorspace" list="spaces" autocomplete="off" aria-describedby="color-evidence color-warning" required>
 <dl id="color-evidence" hidden>
 <div><dt>Detected input</dt><dd id="detected-color"></dd></div>
 <div><dt>Detected from</dt><dd id="detected-from"></dd></div>
 <div id="selection-row" hidden><dt>Selected by</dt><dd id="selected-by"></dd></div>
-</dl></section>
+</dl><p id="color-warning" role="status" hidden></p></section>
 <div class="grid section-line">
 <label>First frame<input type="number" name="start_frame" step="1"></label><label>Last frame<input type="number" name="end_frame" step="1"></label>
 <label>Width <span class="unit">px</span><input type="number" name="width" min="1" step="1"></label><label>Height <span class="unit">px</span><input type="number" name="height" min="1" step="1"></label>
