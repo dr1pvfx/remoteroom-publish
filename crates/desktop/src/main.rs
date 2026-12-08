@@ -173,10 +173,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         )?
     };
     let initial_path = std::env::args_os().nth(1).map(PathBuf::from);
+    let mut initialized = false;
     events.run(move |event, _, flow| {
         *flow = ControlFlow::Wait;
         match event {
+            Event::UserEvent(Message::Request(req)) if req.op == "shutdown_ready" => {
+                *flow = ControlFlow::Exit;
+            }
             Event::UserEvent(Message::Request(req)) if req.op == "launch_input" => {
+                initialized = true;
                 let _ = proxy.send_event(Message::Reply(req.id, reply(Ok(json!(initial_path)))));
             }
             Event::UserEvent(Message::Request(req))
@@ -210,7 +215,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                *flow = ControlFlow::Exit;
+                if initialized {
+                    let _ = web.evaluate_script("window.desktopClose()");
+                } else {
+                    *flow = ControlFlow::Exit;
+                }
             }
             _ => {}
         }

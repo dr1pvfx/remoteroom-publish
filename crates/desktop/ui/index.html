@@ -68,7 +68,9 @@
 <label class="wide">Output color space override<input name="output_colorspace" list="spaces" placeholder="Use display and view"></label>
 </div></div>
 <section id="hdr-section" class="section-line" hidden><h3>HDR metadata</h3>
-<div class="grid"><label class="wide">Mastering display<input name="master_display" spellcheck="false" class="code" placeholder="G(…)B(…)R(…)WP(…)L(…)"></label>
+<div class="grid"><label>Color primaries<select name="primaries"><option value="">From output display</option><option value="bt2020">Rec.2020</option><option value="smpte432">Display P3</option><option value="bt709">Rec.709</option></select></label>
+<label>Y′CbCr matrix<select name="matrix"><option value="">From output display</option><option value="bt2020nc">Rec.2020 non-constant</option><option value="bt709">Rec.709</option></select></label>
+<label class="wide">Mastering display<input name="master_display" spellcheck="false" class="code" placeholder="G(…)B(…)R(…)WP(…)L(…)"></label>
 <label>MaxCLL <span class="unit">cd/m²</span><input type="number" name="max_cll" min="0" max="65535"></label>
 <label>MaxFALL <span class="unit">cd/m²</span><input type="number" name="max_fall" min="0" max="65535"></label></div></section>
 <div class="section-line"><label>Appearance<select name="appearance"><option value="system">System</option><option value="dark">Dark</option><option value="light">Light</option></select></label></div>
