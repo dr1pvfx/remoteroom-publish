@@ -46,10 +46,22 @@ with tempfile.TemporaryDirectory() as work:
     call("configure", {"hdr": {}})
     inspected = call("inspect", {"input": str(src)})
     assert [inspected[k] for k in ("shot","task","version","start_frame","end_frame")] == ["sq010_sh020","comp",3,1001,1003]
+    assert inspected["input_colorspace"] == inspected["detected_input_colorspace"] == "ACEScg"
+    corrected = call("inspect", {"input": str(src), "metadata": {
+        "input_colorspace": "ACES2065-1", "detected_input_colorspace": "incorrect",
+        "detected_color_source": "incorrect", "colorspace": "incorrect",
+    }})
+    assert corrected["input_colorspace"] == corrected["colorspace"] == "ACES2065-1"
+    assert corrected["detected_input_colorspace"] == "ACEScg"
+    assert corrected["detected_color_source"] == inspected["detected_color_source"]
+    assert corrected["color_source"] != corrected["detected_color_source"]
     prepared = call("prepare", {"input": str(src), "metadata": {"task": "lighting"}})
     preview_id = prepared["preview_id"]
     output = Path(prepared["output"])
     assert "lighting_v003" in output.name
+    metadata = prepared["metadata"]
+    assert metadata["colorspace"] == metadata["detected_input_colorspace"] == "ACEScg"
+    assert metadata["output_colorspace"] != metadata["colorspace"]
     assert hashlib.sha256(output.read_bytes()).hexdigest() == prepared["sha256"]
     src.unlink()
     record = call("get_preview", {"preview_id":preview_id})

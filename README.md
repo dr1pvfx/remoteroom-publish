@@ -12,11 +12,11 @@ Color-managed dailies from EXR sequences, ProRes movies and MP4s. Drop a render,
 
 1. Sign in through the website. Select a room with Shot Tracker and Media Browser enabled. The publisher remembers it.
 2. Drop a movie or one EXR frame. The inspector finds the sequence, shot, task, version, frame range, resolution, timecode and input color space.
-3. Check the inferred values. The color field reports how the app chose the input space. Override it when a camera log or untagged movie needs a different interpretation.
+3. Check the detected input color space and its source. An EXR with no color information in its header or filename defaults to **ACEScg**. You can override the space before processing.
 4. Choose **Process and preview**. Play the encoded daily inside the app. A compatibility preview is available when the system player cannot decode the chosen format.
 5. Choose **Publish**. Confirm shot creation and select its tasks when required. Replacing a version requires confirmation of its current media revision.
 
-The publisher uploads the prepared file and its metadata. It checks the file’s SHA-256 before upload. The movie carries an `origin_path` tag so a reviewer can trace it back to the source file.
+The publisher uploads the prepared file and checks its SHA-256. The room’s **Colorspace** field shows the input you approved. The daily also carries the original detection, the output color space, and an `origin_path` tag that points back to the render.
 
 ## Processing
 

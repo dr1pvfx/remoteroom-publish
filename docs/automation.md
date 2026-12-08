@@ -33,6 +33,8 @@ remoteroom-publish prepare SQ010_SH020_comp_v003.1001.exr \
 
 Frame rates accept decimals or rational values. For EXR sequences, quote patterns containing hashes. On a movie, keep detected settings or explicitly select an input space. `--inputcolorspace` and `--outputcolorspace` are aliases for the hyphenated color-space options. The CLI also accepts `-outputcolorspace=NAME` and `--ocio=PATH`.
 
+The inspector returns `detected_input_colorspace` and `detected_color_source`. An untagged EXR with no filename match defaults to `ACEScg`. Set `--input-colorspace` to change the interpretation. The room stores the approved input in `colorspace`, and the prepared daily records its encoded display or working space in `output_colorspace`.
+
 Use `--display` and `--view` for a display transform. A named `--output-colorspace` selects a color-space transform or a display name recognized by the config. Consult the list from `colors`. Supply `--master-display`, `--max-cll`, `--max-fall`, `--hdr-primaries` and `--hdr-matrix` when the mastering information is known. A custom config needs signal tags that match its transform.
 
 ## Publish the reviewed file
