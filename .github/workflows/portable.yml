@@ -135,7 +135,30 @@ jobs:
             mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-opencolorio mingw-w64-ucrt-x86_64-x264 mingw-w64-ucrt-x86_64-x265
             mingw-w64-ucrt-x86_64-zimg mingw-w64-ucrt-x86_64-libwebp mingw-w64-ucrt-x86_64-zlib
-      - name: Build and collect the Windows media runtime
+      - name: Fingerprint the installed Windows native toolchain
+        if: steps.base.outputs.usable != 'yes'
+        id: abi
+        shell: msys2 {0}
+        run: |
+          echo "hash=$(pacman -Q | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Restore compiled Windows media tools
+        if: steps.base.outputs.usable != 'yes'
+        id: media
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/rr-compiled-media
+          key: windows-media-v1-${{ steps.abi.outputs.hash }}-${{ hashFiles('packaging/build-ffmpeg.sh', 'packaging/portable-windows-compile.sh', 'crates/media/native/**') }}
+      - name: Compile Windows FFmpeg and OCIO helper
+        if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-hit != 'true'
+        shell: msys2 {0}
+        run: bash packaging/portable-windows-compile.sh
+      - name: Save reusable native compilation before packaging
+        if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/rr-compiled-media
+          key: ${{ steps.media.outputs.cache-primary-key }}
+      - name: Collect Windows runtime DLLs and corresponding source
         if: steps.base.outputs.usable != 'yes'
         shell: msys2 {0}
         run: bash packaging/portable-windows.sh

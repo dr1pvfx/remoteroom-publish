@@ -19,7 +19,7 @@ fi
 git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
 media_sources=(crates/media/native packaging/build-ffmpeg.sh)
 if [[ "$platform" == windows ]]; then
-  media_sources+=(packaging/portable-windows.sh)
+  media_sources+=(packaging/portable-windows.sh packaging/portable-windows-compile.sh)
 else
   media_sources+=(packaging/build-ocio-linux.sh)
 fi

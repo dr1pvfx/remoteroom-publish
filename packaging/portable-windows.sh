@@ -3,19 +3,16 @@
 set -euo pipefail
 [[ "$MSYSTEM" == UCRT64 ]]
 temp=$(cygpath -u "${RUNNER_TEMP:?}")
-prefix="$temp/native"
+prefix="$temp/rr-compiled-media"
 app="$temp/remoteroom-publish-windows-x64"
 src="$temp/remoteroom-publish-windows-x64-sources"
 runtime="$app/runtime/bin"
 mkdir -p "$runtime" "$app/licenses/native" "$src/msys2"
-bash packaging/build-ffmpeg.sh "$prefix" "$temp/ffbuild"
-cmake -S crates/media/native -B "$temp/helper" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=/ucrt64
-cmake --build "$temp/helper" --parallel 4
-install -m 755 "$prefix/bin/"{ffmpeg,ffprobe}.exe "$temp/helper/rr-ocio.exe" "$runtime/"
+install -m 755 "$prefix/bin/"{ffmpeg,ffprobe,rr-ocio}.exe "$runtime/"
 install -m 755 target/x86_64-pc-windows-msvc/release/remoteroom-publish{,-desktop}.exe "$app/"
 cp "$prefix/share/source/"* "$src/"
 cp "$prefix/share/source/"{COPYING.GPLv2,LICENSE.md} "$app/licenses/native/"
-cp packaging/{build-ffmpeg.sh,portable-windows.sh,portable-windows.ps1} "$src/"
+cp packaging/{build-ffmpeg.sh,portable-windows-compile.sh,portable-windows.sh,portable-windows.ps1} "$src/"
 cp -R crates/media/native "$src/helper"
 
 declare -A sources done_dll
@@ -58,7 +55,7 @@ for name in "${!sources[@]}"; do
   base_url="https://repo.msys2.org/mingw/sources/$archive"
   curl -fsSL --retry 3 "$base_url" -o "$src/msys2/$archive"
   curl -fsSL --retry 3 "$base_url.sig" -o "$src/msys2/$archive.sig"
-  pacman-key --verify "$src/msys2/$archive.sig" "$src/msys2/$archive"
+  gpgv --keyring /usr/share/pacman/keyrings/msys2.gpg "$src/msys2/$archive.sig" "$src/msys2/$archive"
 done
 cp packaging/portable-start.cmd "$app/Start remoteroom publish.cmd"
 printf '%s\n' "Matching native sources, patch sets and recipes accompany this ZIP in remoteroom-publish-windows-x64-sources.tar.gz." > "$app/licenses/SOURCE.txt"
