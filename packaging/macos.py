@@ -8,6 +8,7 @@ import plistlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 
 parser = argparse.ArgumentParser()
@@ -47,6 +48,7 @@ for name in ("remoteroom-publish", "remoteroom-publish-desktop"):
 for name in ("ffmpeg", "ffprobe"):
     install(args.ffmpeg / "bin" / name, bin_dir / name)
 install(args.ocio_helper, bin_dir / "rr-ocio")
+subprocess.run([sys.executable,str(Path(__file__).with_name("gateway.py")),str(bin_dir),str(licenses)],check=True)
 seen = set()
 formulas = set()
 

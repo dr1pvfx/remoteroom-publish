@@ -2,6 +2,8 @@
 
 Color-managed dailies from EXR sequences, ProRes movies and MP4s. Drop a render, check the shot and color settings, then play the daily before publishing it to your room.
 
+**Canary environment** — This release signs in to `dev.remoteroom.io`. Your account needs access to its gateway and to a publishing room. The app includes the gateway sign-in helper.
+
 [Canary builds](../../releases) · [Command line and automation](docs/automation.md) · [Color pipeline](crates/media/README.md) · [Build from source](docs/build.md)
 
 ![Native macOS publisher showing a processed daily and its shot metadata](docs/desktop/preview.png)

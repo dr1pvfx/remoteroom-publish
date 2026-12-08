@@ -2,7 +2,7 @@
 
 The client uses browser authorization with S256 PKCE, a random state, and a short-lived loopback listener. The first-party public client ID is `remoteroom-publish`. The registered callback is `/remoteroom/publish/callback` on a random IPv4 loopback port. The website approves the API v1 resource with read, write and offline scopes. The OS credential store holds the refresh token. Refreshes take an interprocess lock before token rotation.
 
-The default website is `https://remoteroom.io`. Set `RR_SERVER_URL` before launch to select another deployment. HTTPS and loopback HTTP origins are supported. Each origin has its own credential entry. `RR_CONFIG_DIR` creates a separate local profile. `RR_NO_BROWSER=1` prints a browser consent link to standard error. Each sign-in attempt expires after five minutes. Headless workers can receive a scoped bearer token through `RR_ACCESS_TOKEN`.
+The canary website is `https://dev.remoteroom.io`. The app includes cloudflared for the dev gateway. Set `RR_SERVER_URL` before launch to select another deployment. HTTPS and loopback HTTP origins are supported. Each origin has its own credential entry. `RR_CONFIG_DIR` creates a separate local profile. `RR_NO_BROWSER=1` prints a browser consent link to standard error. Each sign-in attempt expires after five minutes. Headless workers can receive a scoped bearer token through `RR_ACCESS_TOKEN`.
 
 | Operation | Input | Result |
 | --- | --- | --- |

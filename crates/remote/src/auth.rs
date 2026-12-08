@@ -49,6 +49,14 @@ fn credentials(origin: &Url) -> Result<Entry> {
     Ok(Entry::new("io.remoteroom.publish.oauth", &account)?)
 }
 
+pub fn has_session(origin: &Url) -> Result<bool> {
+    match credentials(origin)?.get_password() {
+        Ok(_) => Ok(true),
+        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(e) => Err(e).context("Cannot read the OS credential store"),
+    }
+}
+
 fn lock() -> Result<File> {
     let file = OpenOptions::new()
         .read(true)

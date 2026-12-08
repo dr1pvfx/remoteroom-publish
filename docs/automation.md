@@ -8,6 +8,8 @@ remoteroom-publish rooms
 remoteroom-publish configure --last-room ROOM_ID
 ```
 
+On dev, the included Cloudflare Access helper opens the studio gateway before website consent. It reads the existing gateway grant on subsequent requests. An automated dev worker may point `RR_DEV_ACCESS_TOKEN_FILE` at its provisioned dev gateway grant. The publisher accepts this file only for the exact dev origin.
+
 Website OAuth uses a public client, a random loopback port and PKCE. Refresh tokens live in the operating system’s credential store. On Linux, interactive sessions need a Secret Service provider. Headless workers can receive a scoped bearer token through `RR_ACCESS_TOKEN`.
 
 ## Inspect and override
@@ -99,7 +101,7 @@ Register the callback once per Write node. The example runs after that node fini
 
 | Variable | Purpose |
 | --- | --- |
-| `RR_SERVER_URL` | Select the website origin. Defaults to `https://remoteroom.io`. |
+| `RR_SERVER_URL` | Select the website origin. The canary defaults to `https://dev.remoteroom.io`. |
 | `RR_CONFIG_DIR` | Set a separate workstation profile and credential namespace. |
 | `RR_PREVIEW_DIR` | Store prepared media on a suitable local volume. Use a dedicated directory. |
 | `RR_RUNTIME_DIR` | Select a development runtime containing the required tools in `bin/`. |
