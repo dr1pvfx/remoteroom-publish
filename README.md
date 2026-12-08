@@ -4,7 +4,7 @@ Color-managed dailies from EXR sequences, ProRes movies and MP4s. Drop a render,
 
 **Canary environment** — This release signs in to `dev.remoteroom.io`. Your account needs access to its gateway and to a publishing room. The app includes the gateway sign-in helper.
 
-[Canary builds](../../releases) · [Command line and automation](docs/automation.md) · [Color pipeline](crates/media/README.md) · [Build from source](docs/build.md)
+[Download the canary](https://github.com/dr1pvfx/remoteroom-publish/releases/tag/v0.1.0-canary.1) · [Command line and automation](docs/automation.md) · [Color pipeline](crates/media/README.md) · [Build from source](docs/build.md)
 
 ![Native macOS publisher showing a processed daily and its shot metadata](docs/desktop/preview.png)
 
@@ -58,11 +58,11 @@ The Rust process stays open over stdio. Clients can list tools, inspect media, p
 
 ## Platforms
 
-| Package | Launch |
+| Download | Launch |
 | --- | --- |
-| macOS 26+ · Apple Silicon | Open `remoteroom publish.app`. Its command line is inside `Contents/MacOS`. |
-| Windows · x64 | Extract the ZIP and use the included launcher. The package includes an offline WebView2 installer. |
-| Linux · Ubuntu 24.04 x64 | Install the `.deb` with APT. The desktop uses WebKitGTK and GStreamer for preview. |
+| [macOS 26+ · Apple Silicon](https://github.com/dr1pvfx/remoteroom-publish/releases/download/v0.1.0-canary.1/remoteroom-publish-macos-arm64.zip) | Unzip, move `remoteroom publish.app` to Applications, and open it. Apple notarized the app. |
+| [Windows · x64](https://github.com/dr1pvfx/remoteroom-publish/releases/download/v0.1.0-canary.1/remoteroom-publish-windows-x64.zip) | Extract the ZIP and open **Start remoteroom publish.cmd**. The publisher executables are unsigned. Microsoft signs the included offline WebView2 installer. |
+| [Ubuntu 24.04 · x64](https://github.com/dr1pvfx/remoteroom-publish/releases/download/v0.1.0-canary.1/remoteroom-publish-linux-x64.deb) | Install the `.deb` with APT, then open **remoteroom publish** in the application launcher. |
 
 The operating system’s display, decoder and HDR configuration affect playback. The compatibility preview is an 8-bit SDR playback copy. The publisher always uploads the original prepared daily. [Platform installation](packaging/portable.md)
 

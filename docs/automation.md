@@ -2,6 +2,14 @@
 
 ## Sign in and select a room
 
+On macOS, move the app to Applications and run this in the terminal session you will use.
+
+```sh
+export PATH="/Applications/remoteroom publish.app/Contents/MacOS:$PATH"
+```
+
+On Windows, use `.\remoteroom-publish.exe` in PowerShell from the extracted folder. On Ubuntu, APT installs `remoteroom-publish` on your PATH.
+
 ```sh
 remoteroom-publish login
 remoteroom-publish rooms
@@ -88,6 +96,8 @@ For custom automation, call `inspect`, edit `metadata`, then call `prepare`. Cal
 
 Set `RR_PUBLISH_ROOM` to the room ID. Set `RR_PUBLISH_CLI` to the installed binary path when it is outside Nuke’s PATH. Sign in as the operating-system user that runs the render. Add the example directory to your Nuke plug-in path.
 
+On macOS, the CLI path is `/Applications/remoteroom publish.app/Contents/MacOS/remoteroom-publish`. On Windows, select `remoteroom-publish.exe` from the extracted folder.
+
 ```python
 import nuke_after_render
 remove_me = nuke_after_render.register(nuke.selectedNode(), "/show/pipeline/hvs_v001.pipe")
@@ -95,7 +105,7 @@ remove_me = nuke_after_render.register(nuke.selectedNode(), "/show/pipeline/hvs_
 # nuke.removeAfterRender(remove_me, nodeClass="Write")
 ```
 
-Register the callback once per Write node. The example runs after that node finishes rendering. Its subprocess passes filenames as individual arguments and reports the publisher’s error if the job fails. [Post-render example](../examples/nuke_after_render.py)
+Register the callback once per Write node. Each render publishes its daily to an existing shot and task. It stops for missing shots, missing tasks, or occupied versions. For interactive QC, drop the rendered sequence in the desktop app and choose **Process and preview**. [Post-render example](../examples/nuke_after_render.py)
 
 ## Workstation variables
 
