@@ -73,6 +73,7 @@ else
   fi
   tar -C "$temp" -czf "$project/dist/remoteroom-publish-linux-x64-sources.tar.gz" "$(basename "$src")"
 fi
+python3 packaging/gateway.py "$runtime/bin" "$app/licenses"
 python3 packaging/portable-licenses.py "$app/licenses" x86_64-unknown-linux-gnu
 ln -s /opt/remoteroom-publish/remoteroom-publish "$stage/usr/bin/remoteroom-publish"
 ln -s /opt/remoteroom-publish/remoteroom-publish-desktop "$stage/usr/bin/remoteroom-publish-desktop"

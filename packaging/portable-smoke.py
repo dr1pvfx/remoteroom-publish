@@ -108,3 +108,62 @@ with tempfile.TemporaryDirectory() as temp:
             except subprocess.TimeoutExpired:
                 gui.kill()
                 gui.wait()
+
+    clip = tmp / "seq10_sh010_comp_v003.mp4"
+    call(ffmpeg, "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=128x72:rate=24",
+         "-frames:v", "96", "-c:v", "libx264", "-pix_fmt", "yuv420p",
+         "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709", clip)
+    receipt = call(cli, "prepare", clip, parse=True)
+    preview_id = receipt["preview_id"]
+    window = call(cli, "open-preview", preview_id, parse=True)
+    def control(action, *args):
+        return call(cli, "control-preview", preview_id, window["window_id"], action, *args, parse=True)
+    def await_state(predicate, label, timeout=16):
+        deadline = time.monotonic() + timeout
+        last = None
+        while time.monotonic() < deadline:
+            try:
+                last = control("status")
+            except subprocess.CalledProcessError:
+                time.sleep(.25)
+                continue
+            if predicate(last):
+                return last
+            time.sleep(.2)
+        raise AssertionError(f"Native player did not {label}. Last state: {last}")
+
+    try:
+        initial = await_state(lambda s: s["ready"] and (s["duration"] or 0) >= 3.9, "load four seconds of video")
+        assert initial["kind"] == "original", initial
+        started = control("play")
+        assert not started["paused"], started
+        moving = await_state(lambda s: not s["paused"] and s["current_time"] > .12, "advance decoded video")
+        stopped = control("pause")
+        assert stopped["paused"] and stopped["current_time"] >= moving["current_time"] - .02, stopped
+        time.sleep(.25)
+        paused = control("status")
+        assert abs(paused["current_time"] - stopped["current_time"]) < .08, paused
+        sought = control("seek", "--seconds", "0.04")
+        assert sought["ready"] and sought["paused"] and abs(sought["current_time"] - .04) < .04, sought
+        print("Verified native playback", json.dumps({"initial":initial, "playing":moving, "paused":paused,
+                                                    "seek":sought}, sort_keys=True), flush=True)
+    finally:
+        try:
+            control("close")
+        except subprocess.CalledProcessError:
+            if windows:
+                subprocess.run(["taskkill.exe", "/T", "/PID", str(window["pid"]), "/F"], env=env, check=False)
+            else:
+                import signal
+                try:
+                    os.kill(window["pid"], signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+            raise
+    # The window releases its preview descriptor as it closes.
+    descriptor = Path(env["RR_PREVIEW_DIR"]) / preview_id / f"window-{window['window_id']}.json"
+    deadline = time.monotonic() + 8
+    while descriptor.exists() and time.monotonic() < deadline:
+        time.sleep(.08)
+    assert not descriptor.exists(), "Desktop review window did not close"
+    call(cli, "discard-preview", preview_id)
