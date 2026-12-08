@@ -154,7 +154,7 @@ fn room_pages_respect_tracker_eligibility() {
     let p1 = step(
         "GET",
         route,
-        json!({"data":[{"id":"r","name":"Room A"},{"id":"x","name":"Disabled","surfaces":{"shotTracker":{"enabled":false}}}],"hasMore":true,"cursor":"x"}),
+        json!({"data":[{"id":"r","name":"Room A"},{"id":"x","name":"Disabled","surfaces":{"shotTracker":{"enabled":false}}},{"id":"no-media","name":"No media","surfaces":{"mediaBrowser":{"enabled":false}}}],"hasMore":true,"cursor":"x"}),
     );
     let mut p2 = step(
         "GET",

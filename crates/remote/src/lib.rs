@@ -143,6 +143,7 @@ impl Api {
             let page = json_response(query.send()?)?;
             for room in page["data"].as_array().context("Invalid room list")? {
                 if room.pointer("/surfaces/shotTracker/enabled") == Some(&Value::Bool(false))
+                    || room.pointer("/surfaces/mediaBrowser/enabled") == Some(&Value::Bool(false))
                     || room.pointer("/backingResources/shotTrackerConfigId") == Some(&Value::Null)
                     || room.pointer("/backingResources/reviewRoomId") == Some(&Value::Null)
                 {
