@@ -4,6 +4,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -29,6 +31,23 @@ with tempfile.TemporaryDirectory() as temp:
         result = subprocess.run(list(map(str, args)), env=env, cwd=tmp, stdout=subprocess.PIPE,
                                 check=True, timeout=100)
         return json.loads(result.stdout) if parse else result.stdout
+
+    def enable_webview_diagnostics():
+        if not windows:
+            return
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            port = listener.getsockname()[1]
+        env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-address=127.0.0.1 --remote-debugging-port={port}"
+        return port
+
+    def report_webview(port):
+        if port and (node := shutil.which("node")):
+            try:
+                subprocess.run([node, Path(__file__).with_name("portable-webview-diagnostics.mjs"), str(port)],
+                               timeout=8, check=False)
+            except subprocess.TimeoutExpired:
+                print("WebView2 diagnostic timed out", flush=True)
 
     gateway = call(tools / ("cloudflared" + ext), "--version").decode().strip()
     assert "cloudflared version" in gateway.lower(), gateway
@@ -93,6 +112,7 @@ with tempfile.TemporaryDirectory() as temp:
         print(f"Verified EXR to {codec} ({transfer}, {profile}), detected ACEScg, selected {selected}, "
               f"output {tags['output_colorspace']}", flush=True)
 
+    diagnostic_port = enable_webview_diagnostics()
     gui = subprocess.Popen([str(desktop)], cwd=tmp, env=env)
     try:
         # First-run browser runtime initialization may take longer on hosted Windows.
@@ -116,6 +136,7 @@ with tempfile.TemporaryDirectory() as temp:
         time.sleep(2)
         assert gui.poll() is None
         print("Verified native desktop window", flush=True)
+        report_webview(diagnostic_port)
     finally:
         if gui.poll() is None:
             gui.terminate()
@@ -131,7 +152,14 @@ with tempfile.TemporaryDirectory() as temp:
          "-color_primaries", "bt709", "-colorspace", "bt709", "-color_trc", "bt709", clip)
     receipt = call(cli, "prepare", clip, parse=True)
     preview_id = receipt["preview_id"]
-    window = call(cli, "open-preview", preview_id, parse=True)
+    opened = subprocess.Popen([cli, "open-preview", preview_id], env=env, cwd=tmp, stdout=subprocess.PIPE)
+    try:
+        raw_window, _ = opened.communicate(timeout=9)
+    except subprocess.TimeoutExpired:
+        report_webview(diagnostic_port)
+        raw_window, _ = opened.communicate(timeout=45)
+    assert opened.returncode == 0, "CLI failed to open the native preview"
+    window = json.loads(raw_window)
     def control(action, *args):
         return call(cli, "control-preview", preview_id, window["window_id"], action, *args, parse=True)
     def await_state(predicate, label, timeout=16):
@@ -146,6 +174,7 @@ with tempfile.TemporaryDirectory() as temp:
             if predicate(last):
                 return last
             time.sleep(.2)
+        report_webview(diagnostic_port)
         raise AssertionError(f"Native player did not {label}. Last state: {last}")
 
     try:
