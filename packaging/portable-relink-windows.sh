@@ -11,16 +11,18 @@ installed="/ucrt64"
 package=mingw-w64-ucrt-x86_64-opencolorio
 mapfile -t libs < <(pacman -Qlq "$package" | awk 'tolower($0) ~ /\/bin\/[^/]*opencolorio[^/]*\.dll$/')
 (( ${#libs[@]} > 0 ))
-mkdir -p "$temp/compare-dll"
-bsdtar -xf "$archive" -C "$temp/compare-dll"
-runtime="$temp/compare-dll/remoteroom-publish-windows-x64/runtime/bin"
-for lib in "${libs[@]}"; do
-  file=$(basename "$lib")
-  if ! cmp -s "$lib" "$runtime/$file"; then
-    echo "The available OCIO SDK differs from the verified DLL. Build Windows without native_from_run." >&2
-    exit 1
-  fi
-done
+python - "$archive" "${libs[@]}" <<'PY'
+from pathlib import Path
+import sys
+import zipfile
+
+with zipfile.ZipFile(sys.argv[1]) as archive:
+    files = {path.replace("\\", "/").lower(): path for path in archive.namelist()}
+    for lib in map(Path, sys.argv[2:]):
+        member = f"remoteroom-publish-windows-x64/runtime/bin/{lib.name}".lower()
+        if archive.read(files[member]) != lib.read_bytes():
+            sys.exit("The OCIO SDK differs from the verified DLL. Build Windows without native_from_run.")
+PY
 cmake -S crates/media/native -B "$temp/relinked-helper" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$installed"
 cmake --build "$temp/relinked-helper" --parallel 4
