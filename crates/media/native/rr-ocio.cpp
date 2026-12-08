@@ -38,6 +38,21 @@ static void catalog(const ocio::ConstConfigRcPtr &config, const char *path) {
         const auto name = config->getColorSpaceNameByIndex(i);
         std::cout << (i ? "," : "") << quoted(name) << ":" << quoted(config->getColorSpace(name)->getEncoding());
     }
+    std::cout << "},\"aliases\":{";
+    bool first = true;
+    const auto alias = [&](const char *name, const char *canonical) {
+        std::cout << (first ? "" : ",") << quoted(name) << ":" << quoted(canonical);
+        first = false;
+    };
+    for (int i = 0; i < config->getNumColorSpaces(ocio::SEARCH_REFERENCE_SPACE_ALL, ocio::COLORSPACE_ALL); ++i) {
+        const auto name = config->getColorSpaceNameByIndex(ocio::SEARCH_REFERENCE_SPACE_ALL, ocio::COLORSPACE_ALL, i);
+        const auto space = config->getColorSpace(name);
+        alias(name, name);
+        for (size_t j = 0; j < space->getNumAliases(); ++j) alias(space->getAlias(j), name);
+    }
+    std::cout << "},\"roles\":{";
+    for (int i = 0; i < config->getNumRoles(); ++i)
+        std::cout << (i ? "," : "") << quoted(config->getRoleName(i)) << ":" << quoted(config->getRoleColorSpace(i));
     std::cout << "},\"displays\":[";
     for (int i = 0; i < config->getNumDisplays(); ++i) {
         const auto display = config->getDisplay(i);
@@ -51,8 +66,21 @@ static void catalog(const ocio::ConstConfigRcPtr &config, const char *path) {
     std::cout << "],\"default_display\":" << quoted(display)
               << ",\"default_view\":" << quoted(config->getDefaultView(display))
               << ",\"scene_linear\":" << quoted(linear ? linear->getName() : "");
-    if (path && !config->filepathOnlyMatchesDefaultRule(path))
-        std::cout << ",\"file_rule\":" << quoted(config->getColorSpaceFromFilepath(path));
+    if (path && !config->filepathOnlyMatchesDefaultRule(path)) {
+        size_t matched = 0, generic = 0;
+        const auto result = config->getColorSpaceFromFilepath(path, matched);
+        const std::string file(path);
+        const auto dot = file.find_last_of('.');
+        const auto separator = file.find_last_of("/\\");
+        const auto extension = dot != std::string::npos && (separator == std::string::npos || dot > separator)
+            ? file.substr(dot) : "";
+        // Ask OCIO which rule a neutral basename and path match for the same
+        // extension. This also handles regex-based extension rules in .ocioz.
+        config->getColorSpaceFromFilepath(("__rr_untagged__" + extension).c_str(), generic);
+        std::cout << ",\"file_rule\":" << quoted(result)
+                  << ",\"file_rule_name\":" << quoted(config->getFileRules()->getName(matched))
+                  << ",\"specific_file_rule\":" << (matched != generic ? "true" : "false");
+    }
     std::cout << "}\n";
 }
 
