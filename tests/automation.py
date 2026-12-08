@@ -77,6 +77,7 @@ with tempfile.TemporaryDirectory() as work:
     print("PASS  preset round-trip, sequence inspection, prepared file integrity and discard")
 
     proc = subprocess.Popen([cli,"mcp"],stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True,env=env)
+    blender = Path(__file__).resolve().parent / "fixtures/blender/bl010_comp_v003.1001.exr"
     try:
         index = 0
         def rpc(method, params=None):
@@ -92,6 +93,8 @@ with tempfile.TemporaryDirectory() as work:
         assert {"open_preview","control_preview","prepare","publish_prepared","settings"} <= names
         result=rpc("tools/call",{"name":"settings","arguments":{}})
         assert result["structuredContent"]["last_room"] == "local-test-room"
+        inspected = rpc("tools/call", {"name":"inspect","arguments":{"input":str(blender)}})["structuredContent"]
+        alternate = next(p for p in inspected["exr_passes"] if "Alternate.Combined" in p["label"] and p["view"] == "right")
         samples=[]
         for _ in range(100):
             start=time.perf_counter_ns()
@@ -106,10 +109,10 @@ with tempfile.TemporaryDirectory() as work:
     try:
         address=api.stderr.readline().strip().split()[-1]
         assert address.startswith("http://127.0.0.1:")
-        def http(secret, origin=False):
+        def http(secret, origin=False, operation="settings", arguments=None):
             headers={"Authorization":"Bearer "+secret,"Content-Type":"application/json"}
             if origin: headers["Origin"]="http://example.test"
-            req=urllib.request.Request(address+"/v1/settings", data=b"{}",headers=headers)
+            req=urllib.request.Request(address+"/v1/"+operation, data=json.dumps(arguments or {}).encode(),headers=headers)
             try:
                 with urllib.request.urlopen(req,timeout=5) as reply:
                     return reply.status,json.load(reply)
@@ -119,7 +122,16 @@ with tempfile.TemporaryDirectory() as work:
         assert http(token, True)[0] == 401
         status,result=http(token)
         assert status == 200 and result["result"]["codec"] == defaults["codec"]
+        status,result=http(token, operation="prepare", arguments={
+            "input":str(blender),"metadata":{"exr_pass":alternate["id"]}
+        })
+        assert status == 200, result
+        prepared=result["result"]
+        assert prepared["metadata"]["exr_pass"] == alternate["id"]
+        assert prepared["metadata"]["colorspace"] == inspected["detected_input_colorspace"]
+        call("discard_preview", {"preview_id":prepared["preview_id"]})
         print("PASS  authenticated loopback HTTP and browser-origin rejection")
+        print("PASS  selected the Blender right-eye beauty through MCP and prepared it through HTTP")
     finally:
         api.terminate()
         api.wait(timeout=10)
