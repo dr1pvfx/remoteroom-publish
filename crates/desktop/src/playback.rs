@@ -12,15 +12,17 @@ use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct Playback {
+    pub controller: crate::control::Control,
     pub origin: String,
     files: Arc<RwLock<HashMap<String, (String, PathBuf)>>>,
 }
 
 impl Playback {
-    pub fn start() -> io::Result<Self> {
+    pub fn start(controller: crate::control::Control) -> io::Result<Self> {
         let server = Arc::new(Server::http("127.0.0.1:0").map_err(io::Error::other)?);
         let host = server.server_addr().to_string();
         let playback = Self {
+            controller,
             origin: format!("http://{host}"),
             files: Default::default(),
         };
@@ -50,6 +52,7 @@ impl Playback {
     }
 
     pub fn forget(&self, id: &str) {
+        self.controller.detach(id);
         if let Ok(mut files) = self.files.write() {
             files.retain(|_, (key, _)| key != id);
         }
@@ -63,7 +66,13 @@ impl Playback {
                 .find(|h| h.field.equiv(name))
                 .map(|h| h.value.as_str())
         };
-        if header("Host") != Some(host) || !matches!(request.method(), Method::Get | Method::Head) {
+        if header("Host") != Some(host) {
+            return request.respond(Response::empty(404));
+        }
+        if request.url() == "/control" {
+            return self.controller.serve(request);
+        }
+        if !matches!(request.method(), Method::Get | Method::Head) {
             return request.respond(Response::empty(404));
         }
         let path = self
