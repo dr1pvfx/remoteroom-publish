@@ -50,12 +50,16 @@ while (("${#queue[@]}")); do
     done < <(pacman -Qlq "$pkg")
   done < <(awk '/DLL Name:/ {print $3}' <<<"$imports" | tr -d '\r')
 done
+# The distribution ships an ASCII-armored keyring with a .gpg suffix.
+# gpgv accepts a dearmored public ring and needs no administrator privileges.
+keyring="$temp/msys2-source-verification.gpg"
+gpg --no-options --batch --yes --dearmor --output "$keyring" /usr/share/pacman/keyrings/msys2.gpg
 for name in "${!sources[@]}"; do
   archive="$name.src.tar.zst"
   base_url="https://repo.msys2.org/mingw/sources/$archive"
   curl -fsSL --retry 3 "$base_url" -o "$src/msys2/$archive"
   curl -fsSL --retry 3 "$base_url.sig" -o "$src/msys2/$archive.sig"
-  gpgv --keyring /usr/share/pacman/keyrings/msys2.gpg "$src/msys2/$archive.sig" "$src/msys2/$archive"
+  gpgv --keyring "$keyring" "$src/msys2/$archive.sig" "$src/msys2/$archive"
 done
 cp packaging/portable-start.cmd "$app/Start remoteroom publish.cmd"
 printf '%s\n' "Matching native sources, patch sets and recipes accompany this ZIP in remoteroom-publish-windows-x64-sources.tar.gz." > "$app/licenses/SOURCE.txt"
