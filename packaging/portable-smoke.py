@@ -183,3 +183,6 @@ with tempfile.TemporaryDirectory() as temp:
         time.sleep(.08)
     assert not descriptor.exists(), "Desktop review window did not close"
     call(cli, "discard-preview", preview_id)
+
+    blender_test = Path(__file__).resolve().parents[1] / "tests" / "blender_exrs.py"
+    subprocess.run([sys.executable, blender_test, cli], env=env, cwd=tmp, check=True, timeout=240)
