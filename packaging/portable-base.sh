@@ -17,7 +17,7 @@ if ! gh api --paginate "$api/jobs?per_page=100" --jq '.jobs[] | select(.conclusi
   exit 0
 fi
 git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
-media_sources=(crates/media/native packaging/build-ffmpeg.sh)
+media_sources=(packaging/build-ffmpeg.sh)
 if [[ "$platform" == windows ]]; then
   media_sources+=(packaging/portable-windows.sh packaging/portable-windows-compile.sh)
 else
@@ -27,6 +27,12 @@ if ! git diff --quiet "$sha" HEAD -- "${media_sources[@]}"; then
   if [[ "${VERIFY_APP:-}" == yes ]]; then echo "Artifact native inputs differ" >&2; exit 1; fi
   echo "Native inputs changed. Building native tools from source."
   exit 0
+fi
+# A changed C++ helper can reuse the codec suite and the original OCIO
+# library. Both platform jobs link the new executable against that exact SDK.
+if ! git diff --quiet "$sha" HEAD -- crates/media/native; then
+  echo "The OCIO helper changed and must be rebuilt from this commit."
+  echo "helper_changed=yes" >> "$GITHUB_OUTPUT"
 fi
 if [[ "${VERIFY_APP:-}" == yes ]]; then
   # Media reuse always gets a fresh gateway and OS installer stage. Final
