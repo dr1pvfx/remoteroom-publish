@@ -156,17 +156,63 @@ pub fn with_upload_file<T>(id: &str, action: impl FnOnce(&Value, &Path) -> Resul
 
 pub fn discard(id: &str) -> Result<Value> {
     let dir = dir_for(id)?;
-    let file = OpenOptions::new()
+    remove_preview(&dir)?;
+    Ok(json!({"discarded":id}))
+}
+
+fn remove_preview(dir: &Path) -> Result<()> {
+    let record = dir.join("record.json");
+    match OpenOptions::new()
         .read(true)
         .write(true)
-        .open(dir.join("lease"))?;
-    FileExt::try_lock_exclusive(&file).context("Preview is in use")?;
-    // Rename first so new requests cannot open this preview during cleanup.
-    let trash = dir.with_file_name(format!(".discard-{}", Uuid::new_v4()));
-    fs::rename(&dir, &trash)?;
-    drop(file);
-    fs::remove_dir_all(trash)?;
-    Ok(json!({"discarded":id}))
+        .open(dir.join("lease"))
+    {
+        Ok(lease) => {
+            FileExt::try_lock_exclusive(&lease).context("Preview is in use")?;
+            // Every reader opens this manifest under the same lease. Retire it
+            // before releasing the lock, so queued requests cannot start work.
+            ignore_missing(fs::remove_file(record))?;
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !record.try_exists()? => (),
+        Err(e) => return Err(e.into()),
+    }
+    // Windows requires child handles to close before deleting the directory.
+    // A retry can finish an interrupted cleanup after the manifest is gone.
+    ignore_missing(fs::remove_dir_all(dir)).context("Could not finish removing the preview")
+}
+
+fn ignore_missing(result: io::Result<()>) -> io::Result<()> {
+    match result {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn discard_preserves_active_work_and_can_resume_after_retirement() -> Result<()> {
+        let root = tempfile::tempdir()?;
+        let preview = root.path().join("prepared");
+        fs::create_dir(&preview)?;
+        let record = preview.join("record.json");
+        fs::write(&record, b"{}")?;
+        let lease = File::create(preview.join("lease"))?;
+        FileExt::lock_exclusive(&lease)?;
+        assert!(remove_preview(&preview).is_err());
+        assert!(record.is_file());
+        drop(lease);
+        remove_preview(&preview)?;
+        assert!(!preview.exists());
+        remove_preview(&preview)?;
+        fs::create_dir(&preview)?;
+        fs::write(preview.join("daily.mp4"), b"retired")?;
+        remove_preview(&preview)?;
+        assert!(!preview.exists());
+        Ok(())
+    }
 }
 
 fn ffmpeg() -> Result<PathBuf> {
