@@ -56,6 +56,18 @@ enum Command {
         #[command(flatten)]
         meta: Meta,
     },
+    /// Open an existing prepared daily in the native review window.
+    OpenPreview { preview_id: String },
+    /// Play, pause, seek, close or read status from an open review window.
+    ControlPreview {
+        preview_id: String,
+        window_id: String,
+        action: String,
+        #[arg(long)]
+        seconds: Option<f64>,
+    },
+    /// Read a prepared file’s location, fingerprint and metadata.
+    GetPreview { preview_id: String },
     /// Make a compatibility playback copy of a prepared daily.
     PreviewProxy { preview_id: String },
     /// Delete local QC files.
@@ -129,6 +141,12 @@ struct Options {
     #[arg(long)]
     master_display: Option<String>,
     #[arg(long)]
+    hdr_primaries: Option<String>,
+    #[arg(long)]
+    hdr_matrix: Option<String>,
+    #[arg(long)]
+    alpha_association: Option<String>,
+    #[arg(long)]
     max_cll: Option<u16>,
     #[arg(long)]
     max_fall: Option<u16>,
@@ -184,11 +202,11 @@ fn present(mut value: Value) -> Value {
 impl Options {
     fn args(&self) -> Value {
         let hdr = present(
-            json!({"master_display":self.master_display,"max_cll":self.max_cll,"max_fall":self.max_fall}),
+            json!({"master_display":self.master_display,"primaries":self.hdr_primaries,"matrix":self.hdr_matrix,"max_cll":self.max_cll,"max_fall":self.max_fall}),
         );
         let mut settings = present(
             json!({"ocio":self.ocio,"codec":self.codec,"input_colorspace":self.input_colorspace,"output_colorspace":self.output_colorspace,
-            "display":self.display,"view":self.view,"transfer":self.transfer,"fps":self.fps,"filename_pattern":self.filename_pattern}),
+            "display":self.display,"view":self.view,"alpha_association":self.alpha_association,"transfer":self.transfer,"fps":self.fps,"filename_pattern":self.filename_pattern}),
         );
         if hdr != json!({}) {
             settings["hdr"] = hdr;
@@ -295,6 +313,19 @@ fn execute() -> Result<()> {
                 json!({"room":room,"preview_id":preview_id,"input":input,"metadata":meta.value()}),
             ),
         ),
+        Command::ControlPreview {
+            preview_id,
+            window_id,
+            action,
+            seconds,
+        } => (
+            "control_preview",
+            present(
+                json!({"preview_id":preview_id,"window_id":window_id,"action":action,"seconds":seconds}),
+            ),
+        ),
+        Command::OpenPreview { preview_id } => ("open_preview", json!({"preview_id":preview_id})),
+        Command::GetPreview { preview_id } => ("get_preview", json!({"preview_id":preview_id})),
         Command::PreviewProxy { preview_id } => ("preview_proxy", json!({"preview_id":preview_id})),
         Command::DiscardPreview { preview_id } => {
             ("discard_preview", json!({"preview_id":preview_id}))

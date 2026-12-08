@@ -19,7 +19,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 const SCOPE: &str = "remoteroom:read remoteroom:write offline_access";
-const CALLBACK: &str = "/oauth/callback";
+const CALLBACK: &str = "/remoteroom/publish/callback";
+const CLIENT_ID: &str = "remoteroom-publish";
 
 #[derive(Serialize, Deserialize)]
 struct Session {
@@ -143,7 +144,7 @@ fn callback_code(request_line: &str, redirect: &Url, state: &str) -> Result<Opti
     let Some(target) = parts.next() else {
         return Ok(None);
     };
-    if !target.starts_with("/oauth/callback?") {
+    if !target.starts_with("/remoteroom/publish/callback?") {
         return Ok(None);
     }
     let url = redirect.join(target)?;
@@ -176,17 +177,7 @@ pub fn login(client: &Client, origin: &Url) -> Result<Value> {
     let listener = TcpListener::bind(("127.0.0.1", 0))?;
     listener.set_nonblocking(true)?;
     let redirect = Url::parse(&format!("http://{}{CALLBACK}", listener.local_addr()?))?;
-    let registration = super::json_response(
-        client
-            .post(origin.join("/api/oauth/register")?)
-            .json(&json!({
-                "client_name":"remoteroom publish", "redirect_uris":[redirect.as_str()],
-                "grant_types":["authorization_code","refresh_token"], "response_types":["code"],
-                "token_endpoint_auth_method":"none", "scope":SCOPE
-            }))
-            .send()?,
-    )?;
-    let client_id = super::string(&registration, "client_id")?;
+    let client_id = CLIENT_ID;
     let state = nonce();
     let verifier = nonce();
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
@@ -300,18 +291,18 @@ mod tests {
     use super::*;
     #[test]
     fn checks_callback_state_path_method_and_uniqueness() {
-        let redirect = Url::parse("http://127.0.0.1:1234/oauth/callback").unwrap();
+        let redirect = Url::parse("http://127.0.0.1:1234/remoteroom/publish/callback").unwrap();
         for line in [
-            "GET /oauth/callback?code=x&state=y HTTP/1.1",
+            "GET /remoteroom/publish/callback?code=x&state=y HTTP/1.1",
             "GET /other?state=s&code=x HTTP/1.1",
-            "POST /oauth/callback?state=s&code=x HTTP/1.1",
-            "GET /oauth/callback?code=x&state=s&state=x HTTP/1.1",
+            "POST /remoteroom/publish/callback?state=s&code=x HTTP/1.1",
+            "GET /remoteroom/publish/callback?code=x&state=s&state=x HTTP/1.1",
         ] {
             assert!(callback_code(line, &redirect, "s").unwrap().is_none());
         }
         assert_eq!(
             callback_code(
-                "GET /oauth/callback?state=s&code=ok HTTP/1.1",
+                "GET /remoteroom/publish/callback?state=s&code=ok HTTP/1.1",
                 &redirect,
                 "s"
             )
@@ -320,7 +311,7 @@ mod tests {
             Some("ok")
         );
         assert!(callback_code(
-            "GET /oauth/callback?state=s&error=access_denied HTTP/1.1",
+            "GET /remoteroom/publish/callback?state=s&error=access_denied HTTP/1.1",
             &redirect,
             "s"
         )

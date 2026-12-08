@@ -11,7 +11,7 @@ pub const PATTERN: &str =
     r"(?i)^(?P<shot>.+?)[_.-](?P<task>[^_.-]+)[_.-]v(?P<version>\d+)(?:[_.-]\d+)?$";
 
 pub fn defaults() -> Value {
-    json!({"filename_pattern":PATTERN,"ocio":STUDIO,"codec":"h264","display":"","view":"",
+    json!({"filename_pattern":PATTERN,"ocio":STUDIO,"codec":"h264","display":"","view":"","alpha_association":"",
         "output_colorspace":"","input_colorspace":"","transfer":"sdr","fps":"","hdr":{},"last_room":""})
 }
 
@@ -79,6 +79,14 @@ pub fn validate(settings: &Value) -> Result<()> {
         .context("hdr must be an object")?;
     for (key, val) in hdr {
         match key.as_str() {
+            "primaries" => ensure!(
+                matches!(val.as_str(), Some("bt709" | "bt2020" | "smpte432")),
+                "Invalid primaries"
+            ),
+            "matrix" => ensure!(
+                matches!(val.as_str(), Some("bt709" | "bt2020nc")),
+                "Invalid color matrix"
+            ),
             "master_display" => ensure!(val.is_string(), "master_display must be a string"),
             "max_cll" | "max_fall" => ensure!(
                 val.as_u64().is_some_and(|n| n <= 65535),

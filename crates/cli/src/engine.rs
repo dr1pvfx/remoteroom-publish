@@ -90,13 +90,18 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             rr_media::render(Path::new(string(args, "input")?), output, &settings, &meta)
         }
         "prepare" => preview::prepare(args),
+        "get_preview" => {
+            preview::with_prepared(string(args, "preview_id")?, false, |v| Ok(v.clone()))
+        }
+        "control_preview" => preview::control_review(args),
+        "open_preview" => preview::open_review(string(args, "preview_id")?),
         "preview_proxy" => preview::proxy(string(args, "preview_id")?),
         "discard_preview" => preview::discard(string(args, "preview_id")?),
         "login" | "logout" | "rooms" => rr_remote::run(op, args),
         "preflight" => {
             let mut request = with_room(args)?;
             if let Some(id) = args["preview_id"].as_str() {
-                return preview::with_prepared(id, |prepared| {
+                return preview::with_prepared(id, false, |prepared| {
                     request["metadata"] = prepared["metadata"].clone();
                     rr_remote::run(op, &request)
                 });
@@ -106,17 +111,19 @@ pub fn run(op: &str, args: &Value) -> Result<Value> {
             }
             rr_remote::run(op, &request)
         }
-        "publish_prepared" => preview::with_prepared(string(args, "preview_id")?, |prepared| {
-            let mut request = with_room(args)?;
-            request["metadata"] = prepared["metadata"].clone();
-            request["output"] = prepared["output"].clone();
-            check_preflight(&request)?;
-            let receipt = rr_remote::run("upload", &request)?;
-            let _ = settings::stored(Some(&json!({"last_room":request["room"]})));
-            Ok(
-                json!({"receipt":receipt,"sha256":prepared["sha256"],"preview_id":prepared["preview_id"]}),
-            )
-        }),
+        "publish_prepared" => {
+            preview::with_prepared(string(args, "preview_id")?, true, |prepared| {
+                let mut request = with_room(args)?;
+                request["metadata"] = prepared["metadata"].clone();
+                request["output"] = prepared["output"].clone();
+                check_preflight(&request)?;
+                let receipt = rr_remote::run("upload", &request)?;
+                let _ = settings::stored(Some(&json!({"last_room":request["room"]})));
+                Ok(
+                    json!({"receipt":receipt,"sha256":prepared["sha256"],"preview_id":prepared["preview_id"]}),
+                )
+            })
+        }
         "publish" => {
             let settings = effective(args)?;
             let mut request = with_room(args)?;

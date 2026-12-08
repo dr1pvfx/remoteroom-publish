@@ -1,0 +1,72 @@
+# remoteroom publish
+
+Color-managed dailies from EXR sequences, ProRes movies and MP4s. Drop a render, check the shot and color settings, then play the daily before publishing it to your room.
+
+[Canary builds](../../releases) · [Command line and automation](docs/automation.md) · [Color pipeline](crates/media/README.md) · [Build from source](docs/build.md)
+
+![Native macOS publisher showing a processed daily and its shot metadata](docs/desktop/preview.png)
+
+## From render to review
+
+1. Sign in through the website and select a room. The publisher remembers your selection.
+2. Drop a movie or one EXR frame. The inspector finds the sequence, shot, task, version, frame range, resolution, timecode and input color space.
+3. Check the inferred values. The color field reports how the app chose the input space. Override it when a camera log or untagged movie needs a different interpretation.
+4. Choose **Process and preview**. Play the encoded daily inside the app. A compatibility preview is available when the system player cannot decode the chosen format.
+5. Choose **Publish**. Confirm shot creation and select its tasks when required. Replacing a version requires confirmation of its current media revision.
+
+The publisher uploads the prepared file and its metadata. It checks the file’s SHA-256 before upload. The movie carries an `origin_path` tag so a reviewer can trace it back to the source file.
+
+## Processing
+
+| Setting | Options |
+| --- | --- |
+| Output | H.264, 10-bit HEVC, ProRes 4444, 422, 422 HQ or 422 LT |
+| Color | Built-in ACES 2.0 Studio or a custom OpenColorIO config |
+| Default display | BT.1886 / Rec.709 with the ACES 2.0 SDR view |
+| HDR | PQ or HLG, including mastering display and light-level metadata when supplied |
+| Naming | Regular expression with named `shot`, `task` and `version` groups |
+| Presets | Versioned JSON in a `.pipe` file, including relative OCIO config paths |
+
+The media runtime includes FFmpeg, FFprobe, the native OCIO processor and its libraries. The pinned ACES configuration lives inside OpenColorIO. Custom configurations use the studio’s own LUTs and files. [OpenColorIO Studio configs](https://opencolorio.readthedocs.io/en/latest/configurations/aces_studio.html)
+
+### Review from the command line
+
+```sh
+remoteroom-publish prepare 'SQ010_SH020_comp_v003.####.exr' --pipe hvs_v001.pipe
+remoteroom-publish open-preview PREVIEW_ID
+remoteroom-publish publish-prepared PREVIEW_ID --room ROOM_ID
+```
+
+The first command returns a playable file path and a preview ID. Open the preview to review it in the app. The final command uploads that exact daily. For a render farm, `publish` combines processing and upload. [Example preset](examples/hvs_v001.pipe) · [Nuke post-render hook](examples/nuke_after_render.py)
+
+### MCP
+
+```json
+{
+  "mcpServers": {
+    "remoteroom-publish": {
+      "command": "/absolute/path/to/remoteroom-publish",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+The Rust process stays open over stdio. Clients can list tools, inspect media, prepare previews, configure presets and publish with the same conflict checks as the desktop. Each tool returns structured JSON. [MCP, HTTP and CLI reference](docs/automation.md)
+
+## Platforms
+
+| Package | Launch |
+| --- | --- |
+| macOS 26+ · Apple Silicon | Open `remoteroom publish.app`. Its command line is inside `Contents/MacOS`. |
+| Windows · x64 | Extract the ZIP and use the included launcher. The package includes an offline WebView2 installer. |
+| Linux · Ubuntu 24.04 x64 | Install the `.deb` with APT. The desktop uses WebKitGTK and GStreamer for preview. |
+
+The operating system’s display, decoder and HDR configuration affect playback. The compatibility preview is an 8-bit SDR playback copy. The publisher always uploads the original prepared daily. [Platform installation](packaging/portable.md)
+
+## Repository
+
+`crates/media` handles inspection, timing, OCIO and encoding. `crates/remote` handles website authorization and the room API. `crates/cli` serves the CLI, MCP and local HTTP API. `crates/desktop` hosts the native window and playback controls.
+
+This tool is for internal studio workflows. Release packages include notices for their third-party components.
+

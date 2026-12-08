@@ -46,6 +46,24 @@ pub static OPS: &[(&str, &str, &[&str], &[&str])] = &[
         &["pipe", "settings", "metadata"],
     ),
     (
+        "control_preview",
+        "Control playback in a review window: play, pause, seek, status or close.",
+        &["preview_id", "window_id", "action"],
+        &["seconds"],
+    ),
+    (
+        "get_preview",
+        "Read a prepared daily, its metadata and its recorded SHA-256.",
+        &["preview_id"],
+        &[],
+    ),
+    (
+        "open_preview",
+        "Open a prepared file in the native desktop review window.",
+        &["preview_id"],
+        &[],
+    ),
+    (
         "preview_proxy",
         "Create an SDR H.264 playback copy for webviews with limited codec support.",
         &["preview_id"],
@@ -106,14 +124,16 @@ pub fn settings_properties() -> Value {
     json!({"filename_pattern":{"type":"string","description":"Regex with named shot, task and version groups."},
         "ocio":{"type":"string","description":"OCIO config file or builtin ocio:// URI."},
         "codec":{"type":"string","enum":["h264","hevc10","h265","prores4444","prores422","prores422hq","prores422lt"]},
-        "input_colorspace":{"type":"string"},"output_colorspace":{"type":"string"},"display":{"type":"string"},"view":{"type":"string"},
+        "alpha_association":{"type":"string","enum":["","straight","associated"]},"input_colorspace":{"type":"string"},"output_colorspace":{"type":"string"},"display":{"type":"string"},"view":{"type":"string"},
         "transfer":{"type":"string","enum":["sdr","pq","hlg"]},"last_room":{"type":"string"},
-        "hdr":{"type":"object","properties":{"master_display":{"type":"string"},"max_cll":{"type":"integer"},"max_fall":{"type":"integer"}},"additionalProperties":false},
+        "hdr":{"type":"object","properties":{"primaries":{"type":"string","enum":["bt709","bt2020","smpte432"]},"matrix":{"type":"string","enum":["bt709","bt2020nc"]},"master_display":{"type":"string"},"max_cll":{"type":"integer"},"max_fall":{"type":"integer"}},"additionalProperties":false},
         "fps":{"type":"string","description":"Frame rate, e.g. 24000/1001."}})
 }
 
 fn field(name: &str) -> Value {
     match name {
+        "seconds" => json!({"type":"number","minimum":0}),
+        "action" => json!({"type":"string","enum":["play","pause","seek","status","close"]}),
         "settings" => {
             json!({"type":"object","properties":settings_properties(),"additionalProperties":false})
         }
