@@ -1,5 +1,5 @@
 use crate::{
-    colors, config,
+    config,
     hdr::Hdr,
     input::resolve,
     probe::{ffprobe, inspect_source, rate},
@@ -105,7 +105,10 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "Output already exists: {}",
         output.display()
     );
-    let original = inspect_source(&s, settings)?;
+    let (original, catalog) = inspect_source(&s, settings, setting(metadata, "input_colorspace"))?;
+    if let Some(warning) = setting(&original, "color_warning") {
+        bail!("{warning}");
+    }
     let mut m = original.clone();
     for key in [
         "shot",
@@ -116,7 +119,6 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "end_frame",
         "width",
         "height",
-        "input_colorspace",
         "fps",
     ] {
         if let Some(v) = metadata.get(key).filter(|v| !v.is_null()) {
@@ -176,7 +178,6 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         suffix.eq_ignore_ascii_case(container),
         "This codec requires a .{container} output"
     );
-    let catalog = colors(settings)?;
     let requested = setting(settings, "output_colorspace").unwrap_or("");
     let output_display = catalog["displays"]
         .as_array()
@@ -537,6 +538,11 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "start_frame",
         "end_frame",
         "input_colorspace",
+        "detected_input_colorspace",
+        "detected_color_source",
+        "color_source",
+        "colorspace",
+        "rrcolorspace",
         "fps",
     ] {
         enc.args(["-metadata", &format!("{key}={}", strings(&m[key]))]);
@@ -575,6 +581,23 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
                 || (primaries == "unknown" && video["color_primaries"].is_null()))
             && video["color_space"] == matrix,
         "Encoder did not preserve the requested color tags"
+    );
+    for key in [
+        "detected_input_colorspace",
+        "input_colorspace",
+        "color_source",
+        "detected_color_source",
+        "colorspace",
+        "rrcolorspace",
+    ] {
+        ensure!(
+            verified["format"]["tags"][key] == m[key],
+            "Encoded file lost color metadata {key}"
+        );
+    }
+    ensure!(
+        verified["format"]["tags"]["output_colorspace"] == encoded,
+        "Encoded file lost its output color space"
     );
     tmp.persist_noclobber(output).map_err(|e| e.error)?;
     m["width"] = json!(w);

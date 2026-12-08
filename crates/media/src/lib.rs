@@ -1,6 +1,7 @@
 //! Shared inspection and rendering for the desktop app and automation.
 mod hdr;
 mod input;
+mod input_color;
 mod probe;
 mod render;
 mod timecode;
@@ -11,7 +12,7 @@ use std::{
     process::Command,
 };
 
-pub use probe::inspect;
+pub use probe::{inspect, inspect_with_input_override};
 pub use render::render;
 pub const DEFAULT_OCIO: &str = "ocio://studio-config-v4.0.0_aces-v2.0_ocio-v2.5";
 pub const DEFAULT_PATTERN: &str =
