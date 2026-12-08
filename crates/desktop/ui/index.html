@@ -42,6 +42,12 @@
 <label>Task<input name="task" required placeholder="Task" autocomplete="off"></label>
 <label>Version<input type="number" name="version" min="1" step="1" required placeholder="1"></label>
 </div>
+<section id="pass-section" class="section-line" aria-label="EXR channels" hidden>
+<label for="exr-pass">EXR pass / view</label>
+<select id="exr-pass" name="exr_pass" aria-describedby="pass-channels pass-warning"></select>
+<p id="pass-channels" class="field-note" hidden></p>
+<p id="pass-warning" class="field-warning" role="status" hidden></p>
+</section>
 <section class="input-color section-line" aria-label="Source color">
 <label for="input-color">Selected input color space</label>
 <input id="input-color" name="input_colorspace" list="spaces" autocomplete="off" aria-describedby="color-evidence color-warning" required>

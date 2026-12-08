@@ -91,3 +91,6 @@ dialog::backdrop{background:rgba(16,12,22,.45)}dialog form{display:flex;flex-dir
 #color-evidence>div{display:grid;grid-template-columns:88px minmax(0,1fr);gap:8px}
 #color-evidence dd{overflow-wrap:anywhere}
 #color-warning{margin-top:8px;color:var(--pending);font-size:12px;line-height:1.5}
+
+#pass-section label{margin-bottom:4px}.field-note,.field-warning{margin-top:5px;font-size:12px;overflow-wrap:anywhere}
+.field-note{color:var(--mute)}.field-warning{color:var(--pending)}

@@ -39,7 +39,7 @@ function buttons() {
   $("refresh").disabled = busy || !authenticated;
   $("room").disabled = busy || !state.rooms.length;
   $("metadata-fields").disabled = busy || !media;
-  $("prepare").disabled = busy || !media || !!preview;
+  $("prepare").disabled = busy || !media || !!preview || needsPass(media);
   $("publish").disabled = busy || !preview || !playable || !$("room").value;
   $("auth").textContent = authenticated ? "Sign out" : "Sign in";
 }
@@ -47,6 +47,7 @@ function idleMessage() {
   if (state.preview) {
     return $("room").value ? "Review the prepared daily before publishing." : "Choose a room to publish this preview.";
   }
+  if (needsPass(state.media)) return "Choose an EXR pass to process the daily.";
   if (state.media) return "Check the metadata, then process the daily.";
   return state.authenticated ? "Choose a source movie or one EXR frame." : "Sign in to choose a room. You can preview media offline.";
 }
@@ -132,6 +133,49 @@ function showColorEvidence(info) {
   $("selected-by").textContent = selection || "";
   $("selection-row").hidden = !selection || (!edited && selection === evidence);
 }
+function needsPass(info) {
+  return !!info && !info.exr_pass && (!!info.exr_pass_warning || info.exr_passes?.length > 1);
+}
+function showPass(info) {
+  const selector=$("exr-pass");
+  const passes=Array.isArray(info.exr_passes) ? info.exr_passes : [];
+  const selected=passes.find(p=>p.id === info.exr_pass);
+  const meaningful=passes.length>1 || !!selected?.layer || !!selected?.view || !!info.exr_pass_warning;
+  $("pass-section").hidden=!meaningful;
+  selector.replaceChildren(); selector.required=meaningful && passes.length>1;
+  selector.disabled=passes.length<=1 && !!selected;
+  if (!info.exr_pass) option(selector,"","Choose a pass");
+  for (const pass of passes) option(selector,pass.id,pass.label || pass.id);
+  selector.value=info.exr_pass || "";
+  const channels=Array.isArray(selected?.channels) ? selected.channels : [];
+  $("pass-channels").textContent=channels.length ? "Channels · "+channels.map(c=>c.split(".").pop()).join(", ") : "";
+  $("pass-channels").hidden=!channels.length;
+  $("pass-warning").textContent=info.exr_pass_warning || "";
+  $("pass-warning").hidden=!info.exr_pass_warning;
+}
+$("exr-pass").onchange=()=>{
+  const previous=state.media;
+  if (!previous) return;
+  const pass=$("exr-pass").value;
+  if (!pass || pass===previous.exr_pass) { $("exr-pass").value=previous.exr_pass || ""; return; }
+  const fields=$("metadata").elements;
+  const keep={};
+  for (const key of ["shot","task","version","start_frame","end_frame","timecode","fps"]) keep[key]=fields[key].value;
+  const chosen=fields.input_colorspace.value.trim();
+  const manual=chosen && (chosen!==previous.input_colorspace || /manual|override/i.test(previous.color_source || ""));
+  run("Inspecting EXR pass…",async ()=>{
+    await forgetPreview();
+    try {
+      const changes={exr_pass:pass};
+      if (manual) changes.input_colorspace=chosen;
+      const info=await call("inspect",{input:state.source,settings:state.settings,metadata:changes});
+      showInput(state.source,info);
+      for (const [key,value] of Object.entries(keep)) fields[key].value=value;
+    } catch (error) {
+      showPass(previous); throw error;
+    }
+  });
+};
 function showInput(path, info) {
   state.source = path; state.media = info;
   for (const control of $("metadata-fields").querySelectorAll("input")) {
@@ -144,7 +188,7 @@ function showInput(path, info) {
   $("drop").classList.add("loaded"); $("replace").hidden = false;
   $("file-icon").setAttribute("href","#i-film"); $("source-inspection").hidden = false; $("source-inspection").open = true;
   $("origin").textContent = info.origin_path || path;
-  showColorEvidence(info);
+  showColorEvidence(info); showPass(info);
 }
 async function inspect(path) {
   if (!path) return;
@@ -168,6 +212,7 @@ window.desktopDrop = paths => {
 function getMetadata() {
   if (!$("metadata").reportValidity()) throw new Error("Complete the highlighted metadata field.");
   const result = {...state.media};
+  if ($("exr-pass").value) result.exr_pass=$("exr-pass").value;
   for (const field of $("metadata-fields").querySelectorAll("input")) {
     const value = field.value.trim();
     if (field.type === "number") {
@@ -179,6 +224,7 @@ function getMetadata() {
   return result;
 }
 $("metadata").oninput = event => {
+  if (event.target === $("exr-pass")) return;
   if (event.target.name === "input_colorspace" && state.media) showColorEvidence(state.media);
   if (state.preview) {
     forgetPreview().catch(e => notify(e.message,"error"));
@@ -290,7 +336,7 @@ function showPlayer(prepared, external = false) {
   if (prepared.metadata) {
     state.media = prepared.metadata;
     $("input-color").value = prepared.metadata.input_colorspace || "";
-    showColorEvidence(prepared.metadata);
+    showColorEvidence(prepared.metadata); showPass(prepared.metadata);
   }
   state.externalPreview = external;
   document.body.classList.add("reviewing"); $("source-heading").textContent = "Daily preview";
