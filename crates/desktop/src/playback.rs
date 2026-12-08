@@ -1,4 +1,4 @@
-//! Serve only engine-prepared media to the embedded player. Byte ranges let
+//! Serve the embedded desktop page and engine-prepared media. Byte ranges let
 //! WebKit and WebView2 seek without loading the complete daily into memory.
 use std::collections::HashMap;
 use std::fs::File;
@@ -14,6 +14,8 @@ use uuid::Uuid;
 pub struct Playback {
     pub controller: crate::control::Control,
     pub origin: String,
+    page_path: String,
+    page: Arc<String>,
     files: Arc<RwLock<HashMap<String, (String, PathBuf)>>>,
 }
 
@@ -21,9 +23,16 @@ impl Playback {
     pub fn start(controller: crate::control::Control) -> io::Result<Self> {
         let server = Arc::new(Server::http("127.0.0.1:0").map_err(io::Error::other)?);
         let host = server.server_addr().to_string();
+        let origin = format!("http://{host}");
+        let page = include_str!("../ui/index.html")
+            .replace("PLAYBACK_ORIGIN", &origin)
+            .replace("/* EMBED_STYLES */", include_str!("../ui/style.css"))
+            .replace("/* EMBED_SCRIPT */", include_str!("../ui/app.js"));
         let playback = Self {
             controller,
-            origin: format!("http://{host}"),
+            origin,
+            page_path: format!("/desktop/{}", Uuid::new_v4()),
+            page: Arc::new(page),
             files: Default::default(),
         };
         for _ in 0..4 {
@@ -37,6 +46,10 @@ impl Playback {
             });
         }
         Ok(playback)
+    }
+
+    pub fn page_url(&self) -> String {
+        format!("{}{}", self.origin, self.page_path)
     }
 
     pub fn register(&self, id: &str, path: &Path) -> Result<String, String> {
@@ -74,6 +87,16 @@ impl Playback {
         }
         if !matches!(request.method(), Method::Get | Method::Head) {
             return request.respond(Response::empty(404));
+        }
+        if request.url() == self.page_path {
+            return request.respond(
+                Response::from_string(self.page.as_str())
+                    .with_header(value("Content-Type", "text/html; charset=utf-8"))
+                    .with_header(value("Cache-Control", "no-store"))
+                    .with_header(value("Referrer-Policy", "no-referrer"))
+                    .with_header(value("X-Frame-Options", "DENY"))
+                    .with_header(value("X-Content-Type-Options", "nosniff")),
+            );
         }
         let path = self
             .files

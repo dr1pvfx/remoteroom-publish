@@ -7,6 +7,7 @@ const codecs = {
 const signals = {sdr: "SDR · BT.1886 / Rec.709", pq: "HDR · PQ", hlg: "HDR · HLG"};
 const preferences = $("settings-form").elements;
 const pending = new Map();
+const nativeBridge = window.ipc || window.chrome?.webview;
 let next = 0;
 let closeRequested = false;
 let closeBlocked = false;
@@ -16,7 +17,7 @@ function call(op, args = {}) {
   return new Promise((resolve,reject) => {
     const id = ++next;
     pending.set(id, {resolve,reject});
-    try { window.ipc.postMessage(JSON.stringify({id,op,args})); }
+    try { nativeBridge.postMessage(JSON.stringify({id,op,args})); }
     catch (error) { pending.delete(id); reject(error); }
   });
 }
@@ -456,7 +457,7 @@ window.desktopControl = async (serial, expectedId, command) => {
     reply={ok:true,result:{current_time:video.currentTime,duration:Number.isFinite(video.duration)?video.duration:null,
       paused:video.paused,ready:state.playable,kind:state.compatibility?"compatibility":"original"}};
   } catch(e) { reply={ok:false,error:e.message}; }
-  window.ipc.postMessage(JSON.stringify({id:0,op:"control_reply",args:{serial,reply}}));
+  nativeBridge.postMessage(JSON.stringify({id:0,op:"control_reply",args:{serial,reply}}));
   if (reply.ok && command.action==="close") setTimeout(window.desktopClose,80);
 };
 for (const [value,name] of Object.entries(codecs)) option(preferences.codec,value,name);

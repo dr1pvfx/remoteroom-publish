@@ -177,13 +177,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_min_inner_size(LogicalSize::new(640.0, 500.0))
         .build(&events)?;
     let playback = playback::Playback::start(control::Control::new(window_id, proxy.clone()))?;
-    let html = include_str!("../ui/index.html")
-        .replace("PLAYBACK_ORIGIN", &playback.origin)
-        .replace("/* EMBED_STYLES */", include_str!("../ui/style.css"))
-        .replace("/* EMBED_SCRIPT */", include_str!("../ui/app.js"));
+    let page_url = playback.page_url();
     let builder = WebViewBuilder::new()
-        .with_html(html)
-        .with_navigation_handler(|url| url == "about:blank")
+        .with_url(page_url.clone())
+        .with_navigation_handler(move |url| url == page_url)
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
         .with_drag_drop_handler(move |event| {
             let message = match event {
