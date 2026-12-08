@@ -10,9 +10,9 @@ sha=$(jq -er --arg repo "$GITHUB_REPOSITORY" '
   select(.head_repository.full_name == $repo and .path == ".github/workflows/portable.yml")
   | select(.event == "push" or .event == "workflow_dispatch")
   | select(.head_branch == "canary-build" or .head_branch == "main")
-  | .head_sha' <<<"$metadata")
+  | .head_sha' <<<"$metadata" | tr -d '\r')
 job=$(gh api "$api/jobs?per_page=100" | jq -cer --arg platform "$platform" '.jobs[] | select(.name==$platform)')
-verified=$(jq -r '.conclusion=="success"' <<<"$job")
+verified=$(jq -r '.conclusion=="success"' <<<"$job" | tr -d '\r')
 if [[ "$verified" != true && "${VERIFY_APP:-}" == yes ]]; then
   echo "Missing verified $platform artifact" >&2
   exit 1
@@ -34,13 +34,9 @@ if [[ "$verified" != true ]]; then
   # Never take Rust binaries, the old helper or installers from this path.
   if [[ "$platform" == windows ]] && jq -e 'any(.steps[];
        .name=="Save reusable native compilation before packaging" and .conclusion=="success")' <<<"$job" >/dev/null; then
-    job_id=$(jq -er '.id' <<<"$job")
-    key=$(gh api "repos/$GITHUB_REPOSITORY/actions/jobs/$job_id/logs" | tr -d '\r' |
-      sed -nE 's/^.* Cache saved with key: (windows-media-v1-[0-9a-f]{64}-[0-9a-f]{64})$/\1/p')
-    if [[ "$key" =~ ^windows-media-v1-[0-9a-f]{64}-[0-9a-f]{64}$ ]]; then
-      echo "checkpoint_key=$key" >> "$GITHUB_OUTPUT"
-      echo "Found Windows FFmpeg checkpoint from the same codec recipe. The runner must match its exact package set."
-    fi
+    [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+    echo "checkpoint_sha=$sha" >> "$GITHUB_OUTPUT"
+    echo "Found Windows FFmpeg checkpoint from the same codec recipe. The runner must match its exact package set."
   fi
   exit 0
 fi
