@@ -12,6 +12,10 @@ on:
         description: Optional canary run ID containing a verified native media runtime
         type: string
         required: false
+      verify_artifact_run:
+        description: Verify installed packages from an earlier final build without recompiling
+        type: string
+        required: false
   push:
     branches: [canary-build]
 
@@ -21,7 +25,7 @@ permissions:
 
 jobs:
   linux:
-    if: github.event_name == 'push' || inputs.platform != 'windows'
+    if: inputs.verify_artifact_run == '' && (github.event_name == 'push' || inputs.platform != 'windows')
     runs-on: ubuntu-24.04
     timeout-minutes: 100
     env:
@@ -85,7 +89,7 @@ jobs:
           compression-level: 0
 
   windows:
-    if: github.event_name == 'push' || inputs.platform != 'linux'
+    if: inputs.verify_artifact_run == '' && (github.event_name == 'push' || inputs.platform != 'linux')
     runs-on: windows-2022
     timeout-minutes: 150
     env:
@@ -146,3 +150,50 @@ jobs:
           path: dist/
           if-no-files-found: error
           compression-level: 0
+
+  installed:
+    if: inputs.verify_artifact_run != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(inputs.platform == 'windows' && '["windows-2022"]' || inputs.platform == 'linux' && '["ubuntu-24.04"]' || '["ubuntu-24.04", "windows-2022"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Require matching application and native inputs
+        id: base
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.verify_artifact_run }}
+          VERIFY_APP: "yes"
+          PLATFORM: ${{ runner.os == 'Windows' && 'windows' || 'linux' }}
+        run: bash packaging/portable-base.sh "$PLATFORM"
+      - name: Download final package
+        uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.verify_artifact_run }}
+          name: remoteroom-publish-${{ runner.os == 'Windows' && 'windows' || 'linux' }}-x64
+          path: dist
+      - name: Verify release digests
+        shell: bash
+        working-directory: dist
+        run: sha256sum -c SHA256SUMS
+      - name: Install Linux release and exercise actual native playback
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y xvfb xauth xdotool ./dist/*.deb
+          xvfb-run -a python3 packaging/portable-smoke.py /opt/remoteroom-publish
+      - name: Extract Windows release and exercise actual native playback
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $dest = Join-Path $env:RUNNER_TEMP 'Installed release'
+          Expand-Archive dist/remoteroom-publish-windows-x64.zip -DestinationPath $dest
+          $app = Join-Path $dest 'remoteroom-publish-windows-x64'
+          & ./packaging/portable-webview.ps1 "$app/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe"
+          python packaging/portable-smoke.py $app
+          if ($LASTEXITCODE -ne 0) { throw 'Installed Windows playback failed' }
