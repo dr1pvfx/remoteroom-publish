@@ -56,6 +56,11 @@ XYZ previews map X, Y and Z to R, G and B. Scalar previews copy their native val
 
 The reader places each frame’s data window on its display canvas and clips overscan. Crop bounds can move within a sequence. The selected ID, channel names and sample types, display window, color metadata, frame rate and pixel aspect must remain compatible. The reader processes one frame at a time and decompresses blocks only for the selected part. Flat half, float and unsigned integer samples enter the transform as 32-bit floats. Use ZIP or PIZ for HTJ2K material. Flatten deep EXRs and upsample subsampled parts before publishing.
 
+For an existing HTJ2K file, OpenImageIO can convert all parts to ZIP. This preserves the channel values and views.
+
+```sh
+oiiotool -a input.exr --compression zip -o output.exr
+```
 
 ### Build and verification
 
