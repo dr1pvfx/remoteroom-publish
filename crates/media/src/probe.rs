@@ -149,10 +149,23 @@ fn numeric(v: &Value) -> Option<i64> {
 use crate::input_color::{self, tag};
 
 pub fn inspect(input: &Path, settings: &Value) -> Result<Value> {
-    inspect_source(&resolve(input)?, settings)
+    inspect_with_input_override(input, settings, None)
 }
 
-pub(crate) fn inspect_source(s: &Source, settings: &Value) -> Result<Value> {
+/// Inspect once using both the pipeline settings and an optional per-shot input.
+pub fn inspect_with_input_override(
+    input: &Path,
+    settings: &Value,
+    input_override: Option<&str>,
+) -> Result<Value> {
+    Ok(inspect_source(&resolve(input)?, settings, input_override)?.0)
+}
+
+pub(crate) fn inspect_source(
+    s: &Source,
+    settings: &Value,
+    input_override: Option<&str>,
+) -> Result<(Value, Value)> {
     let p = ffprobe(&s.first)?;
     let v = p["streams"]
         .as_array()
@@ -252,11 +265,16 @@ pub(crate) fn inspect_source(s: &Source, settings: &Value) -> Result<Value> {
     );
     let (detected, detected_source) =
         input_color::detected(&available, s.exr, &s.stem, &extra, v, tags);
-    let manual = setting(settings, "input_colorspace");
-    let requested = manual.unwrap_or(detected);
+    let preset = setting(settings, "input_colorspace");
+    let base = preset.unwrap_or(detected);
+    let base = input_color::resolve(&available, base).unwrap_or(base);
+    let requested = input_override
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(base);
     let canonical = input_color::resolve(&available, requested);
     let color = canonical.unwrap_or(requested);
-    let color_source = if manual.is_some() {
+    let color_source = if preset.is_some() || !color.eq_ignore_ascii_case(base) {
         "manual"
     } else {
         detected_source
@@ -302,5 +320,5 @@ pub(crate) fn inspect_source(s: &Source, settings: &Value) -> Result<Value> {
             .and_then(|s| s.parse::<f64>().ok())
             .map_or(Value::Null, |f| json!(f))
     }
-    Ok(m)
+    Ok((m, available))
 }

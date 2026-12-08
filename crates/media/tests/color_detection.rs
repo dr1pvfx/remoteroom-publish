@@ -1,6 +1,6 @@
 use anyhow::Result;
 use exr::{meta::attribute::Chromaticities, prelude::*};
-use rr_media::{inspect, render};
+use rr_media::{inspect, inspect_with_input_override, render};
 use serde_json::{json, Value};
 use std::{path::Path, process::Command};
 
@@ -38,6 +38,17 @@ fn detected_and_effective_inputs_survive_encode_and_reinspection() -> Result<()>
     let inferred = inspect(&named, &json!({}))?;
     assert_eq!(inferred["input_colorspace"], "ACES2065-1");
     assert_eq!(inferred["detected_color_source"], "filename");
+    let echoed = inspect_with_input_override(&named, &json!({}), Some("lin_ap0"))?;
+    assert_eq!(echoed["input_colorspace"], "ACES2065-1");
+    assert_eq!(echoed["color_source"], "filename");
+    let choice = inspect_with_input_override(
+        &named,
+        &json!({"input_colorspace":"ACEScct"}),
+        Some("lin_ap1"),
+    )?;
+    assert_eq!(choice["detected_input_colorspace"], "ACES2065-1");
+    assert_eq!(choice["input_colorspace"], "ACEScg");
+    assert_eq!(choice["color_source"], "manual");
     let incidental = dir.path().join("showNotACES2065-1Color_comp_v001.exr");
     std::fs::copy(&untagged, &incidental)?;
     assert_eq!(

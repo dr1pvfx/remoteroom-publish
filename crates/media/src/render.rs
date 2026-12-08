@@ -1,5 +1,5 @@
 use crate::{
-    colors, config,
+    config,
     hdr::Hdr,
     input::resolve,
     probe::{ffprobe, inspect_source, rate},
@@ -105,7 +105,10 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "Output already exists: {}",
         output.display()
     );
-    let original = inspect_source(&s, settings)?;
+    let (original, catalog) = inspect_source(&s, settings, setting(metadata, "input_colorspace"))?;
+    if let Some(warning) = setting(&original, "color_warning") {
+        bail!("{warning}");
+    }
     let mut m = original.clone();
     for key in [
         "shot",
@@ -116,23 +119,12 @@ pub fn render(input: &Path, output: &Path, settings: &Value, metadata: &Value) -
         "end_frame",
         "width",
         "height",
-        "input_colorspace",
         "fps",
     ] {
         if let Some(v) = metadata.get(key).filter(|v| !v.is_null()) {
             m[key] = v.clone();
         }
     }
-    let catalog = colors(settings)?;
-    let choice = setting(&m, "input_colorspace").context("Select an input color space")?;
-    let effective=crate::input_color::resolve(&catalog,choice).with_context(||format!("Input color space '{choice}' is unavailable in this OCIO config. Select a configured input color space."))?;
-    if original["input_colorspace"] != effective || metadata["color_source"] == "manual" {
-        m["color_source"] = json!("manual");
-    }
-    m["input_colorspace"] = json!(effective);
-    m["colorspace"] = json!(effective);
-    m["rrcolorspace"] = json!(effective);
-    m.as_object_mut().unwrap().remove("color_warning");
     let source_width = dimension(&original, "width")?;
     let source_height = dimension(&original, "height")?;
     let width = dimension(&m, "width")?;
