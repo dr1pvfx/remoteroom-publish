@@ -390,17 +390,26 @@ impl Api {
     }
 }
 
+// MCP and the local API keep this pool alive across calls, including OS trust
+// discovery, DNS resolution and TLS sessions.
+static HTTP: std::sync::LazyLock<reqwest::Result<Client>> = std::sync::LazyLock::new(|| {
+    Client::builder()
+        .connect_timeout(Duration::from_secs(12))
+        .timeout(Duration::from_secs(45))
+        .redirect(Policy::none())
+        .user_agent(concat!("remoteroom-publish/", env!("CARGO_PKG_VERSION")))
+        .build()
+});
+
 /// All remote operations share one request vocabulary across the CLI, UI, HTTP and MCP.
 /// Select the deployment with RR_SERVER_URL at process startup.
 pub fn run(op: &str, args: &Value) -> Result<Value> {
     let origin =
         origin(&env::var("RR_SERVER_URL").unwrap_or_else(|_| "https://remoteroom.io".to_owned()))?;
-    let http = Client::builder()
-        .connect_timeout(Duration::from_secs(12))
-        .timeout(Duration::from_secs(45))
-        .redirect(Policy::none())
-        .user_agent("remoteroom-publish/0.1")
-        .build()?;
+    let http = HTTP
+        .as_ref()
+        .map_err(|error| anyhow::anyhow!("Cannot initialize HTTPS: {error}"))?
+        .clone();
     match op {
         "login" => auth::login(&http, &origin),
         "logout" => auth::logout(&http, &origin),

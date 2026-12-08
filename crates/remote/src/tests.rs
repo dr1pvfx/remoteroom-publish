@@ -182,3 +182,22 @@ fn rejects_plain_http_and_paths_with_credentials() {
     }
     assert!(origin("http://127.0.0.1:2211").is_ok());
 }
+
+#[test]
+fn concurrent_replacement_response_is_returned_without_an_unconditional_retry() {
+    let mut stale = step(
+        "PATCH",
+        UPLOAD,
+        json!({"error":{"code":"precondition_failed","message":"The version changed"}}),
+    );
+    stale.status = 412;
+    let (api, worker) = server(vec![exists("approved"), stale]);
+    let mut request = args();
+    request["expected_version_id"] = json!("approved");
+    request["overwrite"] = json!(true);
+    let err = api
+        .upload(&request, &Target::parse(&request).unwrap())
+        .unwrap_err();
+    assert!(err.to_string().contains("HTTP 412"));
+    worker.join().unwrap();
+}
