@@ -145,6 +145,13 @@ jobs:
         shell: msys2 {0}
         run: |
           echo "hash=$(pacman -Q | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Read verified checkpoint inputs from the original commit
+        if: steps.base.outputs.checkpoint_sha != ''
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.checkpoint_sha }}
+          path: prior-compile-inputs
+          persist-credentials: false
       - name: Restore compiled Windows media tools
         if: steps.base.outputs.usable != 'yes'
         id: media
@@ -152,7 +159,7 @@ jobs:
         with:
           path: ${{ runner.temp }}/rr-compiled-media
           key: windows-media-v1-${{ steps.abi.outputs.hash }}-${{ hashFiles('packaging/build-ffmpeg.sh', 'packaging/portable-windows-compile.sh', 'crates/media/native/**') }}
-          restore-keys: ${{ startsWith(steps.base.outputs.checkpoint_key, format('windows-media-v1-{0}-', steps.abi.outputs.hash)) && steps.base.outputs.checkpoint_key || '' }}
+          restore-keys: ${{ steps.base.outputs.checkpoint_sha != '' && format('windows-media-v1-{0}-{1}', steps.abi.outputs.hash, hashFiles('prior-compile-inputs/packaging/build-ffmpeg.sh', 'prior-compile-inputs/packaging/portable-windows-compile.sh', 'prior-compile-inputs/crates/media/native/**')) || '' }}
       - name: Compile Windows FFmpeg and OCIO helper
         if: steps.base.outputs.usable != 'yes' && steps.media.outputs.cache-matched-key == ''
         shell: msys2 {0}
