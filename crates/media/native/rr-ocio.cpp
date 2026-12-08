@@ -1,5 +1,8 @@
 // OCIO owns config parsing, view transforms and floating-point image processing.
 #include <OpenColorIO/OpenColorIO.h>
+#include <algorithm>
+#include <future>
+#include <thread>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -30,7 +33,12 @@ static void catalog(const ocio::ConstConfigRcPtr &config, const char *path) {
     std::cout << "{\"spaces\":[";
     for (int i = 0; i < config->getNumColorSpaces(); ++i)
         std::cout << (i ? "," : "") << quoted(config->getColorSpaceNameByIndex(i));
-    std::cout << "],\"displays\":[";
+    std::cout << "],\"encodings\":{";
+    for (int i = 0; i < config->getNumColorSpaces(); ++i) {
+        const auto name = config->getColorSpaceNameByIndex(i);
+        std::cout << (i ? "," : "") << quoted(name) << ":" << quoted(config->getColorSpace(name)->getEncoding());
+    }
+    std::cout << "},\"displays\":[";
     for (int i = 0; i < config->getNumDisplays(); ++i) {
         const auto display = config->getDisplay(i);
         std::cout << (i ? "," : "") << "{\"name\":" << quoted(display) << ",\"views\":[";
@@ -95,17 +103,34 @@ static void convert(int argc, char **argv, const ocio::ConstConfigRcPtr &config)
 #endif
     float *g = planes.data(), *b = g + pixels, *r = b + pixels;
     float *alpha = channels == 4 ? r + pixels : nullptr;
-    ocio::PlanarImageDesc rgb(r, g, b, nullptr, width, height);
+    // Bound per-frame work so encoding and decoding retain CPU capacity.
+    const auto workers = pixels < 512 * 512 ? 1u :
+        std::min({8u, std::max(1u, std::thread::hardware_concurrency() / 2),
+                  static_cast<unsigned>(height)});
+    const auto apply_rows = [&](unsigned stripe) {
+        const long start = height * stripe / workers;
+        const long stop = height * (stripe + 1) / workers;
+        const auto first = static_cast<size_t>(start) * width;
+        const auto end = static_cast<size_t>(stop) * width;
+        if (associated && alpha) {
+            for (size_t i = first; i < end; ++i) {
+                if (alpha[i] > 0) { r[i] /= alpha[i]; g[i] /= alpha[i]; b[i] /= alpha[i]; }
+            }
+        }
+        ocio::PlanarImageDesc rgb(r + first, g + first, b + first, nullptr, width, stop - start);
+        cpu->apply(rgb);
+    };
+    std::vector<std::future<void>> tasks;
+    tasks.reserve(workers - 1);
     while (true) {
         size_t used = std::fread(planes.data(), 1, bytes, stdin);
         if (!used && std::feof(stdin)) break;
         if (used != bytes) throw std::runtime_error("Incomplete decoded frame");
-        if (associated && alpha) {
-            for (size_t i = 0; i < pixels; ++i) {
-                if (alpha[i] > 0) { r[i] /= alpha[i]; g[i] /= alpha[i]; b[i] /= alpha[i]; }
-            }
-        }
-        cpu->apply(rgb);
+        for (unsigned i = 1; i < workers; ++i)
+            tasks.emplace_back(std::async(std::launch::async, apply_rows, i));
+        apply_rows(0);
+        for (auto &task : tasks) task.get();
+        tasks.clear();
         if (std::fwrite(planes.data(), 1, bytes, stdout) != bytes)
             throw std::runtime_error("Encoder closed its input");
     }

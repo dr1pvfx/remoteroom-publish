@@ -169,12 +169,12 @@ fn aces_scene_linear_highlights_match_reference() -> Result<()> {
         ("hlg", [0.296898, 0.640864, 0.839605]),
     ] {
         let daily = temp.path().join(format!("{transfer}.mov"));
-        render(
-            &input,
-            &daily,
-            &json!({"input_colorspace":"ACEScg","transfer":transfer,"codec":"prores422hq"}),
-            &json!({}),
-        )?;
+        let mut settings =
+            json!({"input_colorspace":"ACEScg","transfer":transfer,"codec":"prores422hq"});
+        if transfer == "sdr" {
+            settings["output_colorspace"] = json!("Rec.1886 Rec.709 - Display");
+        }
+        render(&input, &daily, &settings, &json!({}))?;
         let raw = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
             .arg(&daily)
@@ -203,5 +203,13 @@ fn aces_scene_linear_highlights_match_reference() -> Result<()> {
             );
         }
     }
+    let linear = temp.path().join("linear.mov");
+    render(
+        &input,
+        &linear,
+        &json!({"input_colorspace":"ACEScg","output_colorspace":"ACEScg","codec":"prores4444"}),
+        &json!({}),
+    )?;
+    assert_eq!(probe(&linear)?["streams"][0]["color_transfer"], "linear");
     Ok(())
 }
