@@ -39,6 +39,8 @@ The inspector returns `detected_input_colorspace` and `detected_color_source`. A
 
 Drop any frame into the desktop app. The pass menu lists the render layers, passes and views found in that file. Choose the combination you want, then use **Process and preview**. Each daily represents one selected pass and view. [OpenEXR multi-view conventions](https://openexr.com/en/latest/MultiViewOpenEXR.html)
 
+![A green cube in the Alternate.Combined right-eye preview, with RGBA channels and embedded Linear Rec.709 input.](desktop/blender-pass.png)
+
 ```sh
 remoteroom-publish inspect bl010_comp_v001.1001.exr | jq -r '.exr_passes[] | [.id, .label] | @tsv'
 remoteroom-publish prepare bl010_comp_v001.1001.exr --exr-pass "$PASS_ID"
