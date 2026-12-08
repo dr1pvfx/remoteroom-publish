@@ -19,6 +19,8 @@ if ($env:RR_REUSE_NATIVE -eq 'yes') {
     New-Item dist -ItemType Directory -Force | Out-Null
     Copy-Item "$inbox/remoteroom-publish-windows-x64-sources.tar.gz" dist
 }
+python packaging/gateway.py "$app/runtime/bin" "$app/licenses"
+if ($LASTEXITCODE -ne 0) { throw 'Verified dev gateway installation failed' }
 python packaging/portable-licenses.py "$app/licenses" x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'License inventory failed' }
 $installer = Join-Path $app 'runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe'

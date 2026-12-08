@@ -17,13 +17,27 @@ if ! gh api --paginate "$api/jobs?per_page=100" --jq '.jobs[] | select(.conclusi
   exit 0
 fi
 git cat-file -e "$sha^{commit}" 2>/dev/null || git fetch --no-tags --depth=1 origin "$sha"
-if ! git diff --quiet "$sha" HEAD -- crates/media/native packaging/build-ffmpeg.sh packaging/build-ocio-linux.sh; then
+media_sources=(crates/media/native packaging/build-ffmpeg.sh)
+if [[ "$platform" == windows ]]; then
+  media_sources+=(packaging/portable-windows.sh)
+else
+  media_sources+=(packaging/build-ocio-linux.sh)
+fi
+if ! git diff --quiet "$sha" HEAD -- "${media_sources[@]}"; then
   if [[ "${VERIFY_APP:-}" == yes ]]; then echo "Artifact native inputs differ" >&2; exit 1; fi
   echo "Native inputs changed. Building native tools from source."
   exit 0
 fi
 if [[ "${VERIFY_APP:-}" == yes ]]; then
-  git diff --exit-code "$sha" HEAD -- crates Cargo.toml Cargo.lock
+  # Media reuse always gets a fresh gateway and OS installer stage. Final
+  # verification must match all executable inputs, including the dev gateway.
+  final_sources=(crates Cargo.toml Cargo.lock packaging/gateway.py)
+  if [[ "$platform" == windows ]]; then
+    final_sources+=(packaging/portable-windows.ps1 packaging/portable-start.cmd)
+  else
+    final_sources+=(packaging/portable-linux.sh)
+  fi
+  git diff --exit-code "$sha" HEAD -- "${final_sources[@]}"
 fi
 echo "Reusing verified $platform runtime from $sha (run $run)"
 echo "usable=yes" >> "$GITHUB_OUTPUT"
