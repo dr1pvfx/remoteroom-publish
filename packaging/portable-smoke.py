@@ -50,6 +50,33 @@ with tempfile.TemporaryDirectory() as temp:
     print("Verified three-frame daily, digest and origin_path", flush=True)
     call(cli, "discard-preview", daily["preview_id"])
 
+    sequence = tmp / "seq10_sh010_comp_v002.%04d.exr"
+    call(ffmpeg, "-v", "error", "-filter_complex", "testsrc2=size=128x72:rate=24,format=gbrpf32le",
+         "-frames:v", "3", "-start_number", "1001", sequence)
+    middle = tmp / "seq10_sh010_comp_v002.1002.exr"
+    inspected = call(cli, "inspect", middle, parse=True)
+    assert (inspected["start_frame"], inspected["end_frame"]) == (1001, 1003)
+    for codec, transfer, profile, expected_trc in [
+        ("hevc10", "pq", "Main 10", "smpte2084"), ("hevc10", "hlg", "Main 10", "arib-std-b67"),
+        ("prores4444", "pq", "4444", "smpte2084"), ("prores422", "sdr", "Standard", "bt709"),
+        ("prores422hq", "hlg", "HQ", "arib-std-b67"), ("prores422lt", "sdr", "LT", "bt709"),
+    ]:
+        hdr = ["--master-display", "G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,50)",
+               "--max-cll", "900", "--max-fall", "400"] if transfer == "pq" else []
+        daily = call(cli, "prepare", middle, "--codec", codec, "--transfer", transfer,
+                     "--timecode", "01:00:00:00", *hdr, parse=True)
+        probe = call(ffprobe, "-v", "error", "-print_format", "json", "-show_streams", "-show_format",
+                     daily["output"], parse=True)
+        stream = next(s for s in probe["streams"] if s["codec_type"] == "video")
+        assert (stream["profile"], stream["color_transfer"], int(stream["nb_frames"])) == (profile, expected_trc, 3)
+        assert stream["tags"]["timecode"] == "01:00:00:00"
+        assert os.path.samefile(probe["format"]["tags"]["origin_path"], middle)
+        if transfer == "pq":
+            side_data = {info["side_data_type"] for info in stream["side_data_list"]}
+            assert {"Mastering display metadata", "Content light level metadata"} <= side_data
+        call(cli, "discard-preview", daily["preview_id"])
+        print(f"Verified EXR to {codec} ({transfer}, {profile})", flush=True)
+
     gui = subprocess.Popen([str(desktop)], cwd=tmp, env=env)
     try:
         # First-run browser runtime initialization may take longer on hosted Windows.
