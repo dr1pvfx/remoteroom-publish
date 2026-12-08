@@ -125,6 +125,9 @@ struct Options {
     codec: Option<String>,
     #[arg(long, visible_alias = "inputcolorspace")]
     input_colorspace: Option<String>,
+    /// EXR part, pass and view ID shown by inspect.
+    #[arg(long)]
+    exr_pass: Option<String>,
     #[arg(long, visible_alias = "outputcolorspace")]
     output_colorspace: Option<String>,
     #[arg(long)]
@@ -205,7 +208,7 @@ impl Options {
             json!({"master_display":self.master_display,"primaries":self.hdr_primaries,"matrix":self.hdr_matrix,"max_cll":self.max_cll,"max_fall":self.max_fall}),
         );
         let mut settings = present(
-            json!({"ocio":self.ocio,"codec":self.codec,"input_colorspace":self.input_colorspace,"output_colorspace":self.output_colorspace,
+            json!({"ocio":self.ocio,"codec":self.codec,"exr_pass":self.exr_pass,"input_colorspace":self.input_colorspace,"output_colorspace":self.output_colorspace,
             "display":self.display,"view":self.view,"alpha_association":self.alpha_association,"transfer":self.transfer,"fps":self.fps,"filename_pattern":self.filename_pattern}),
         );
         if hdr != json!({}) {

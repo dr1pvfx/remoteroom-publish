@@ -24,39 +24,42 @@ pub fn effective(args: &Value) -> Result<Value> {
             resolved["hdr"] = hdr.clone();
         }
     }
+    if let Some(pass) = args.pointer("/metadata/exr_pass").and_then(Value::as_str) {
+        resolved["exr_pass"] = json!(pass);
+    }
     settings::validate(&resolved)?;
     Ok(resolved)
 }
 
 pub fn inspect(args: &Value, settings: &Value) -> Result<Value> {
     let path = Path::new(string(args, "input")?);
-    let detected = rr_media::inspect(path, settings)?;
-    let Some(changes) = args.get("metadata") else {
-        return Ok(detected);
-    };
-    let mut metadata = settings::merge(&detected, changes)?;
-    // Detection and its evidence always come from the file and active config.
-    for key in [
-        "origin_path",
-        "detected_input_colorspace",
-        "detected_color_source",
-        "color_source",
-    ] {
-        metadata[key] = detected[key].clone();
-    }
-    if let Some(selected) = changes["input_colorspace"]
-        .as_str()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-    {
-        metadata["input_colorspace"] = json!(selected);
-        if detected["input_colorspace"] != selected {
-            metadata["color_source"] = json!("manual");
+    let overrides = &args["metadata"];
+    let selected_color = overrides["input_colorspace"].as_str();
+    let mut metadata = rr_media::inspect_with_input_override(path, settings, selected_color)?;
+    if let Some(fields) = overrides.as_object() {
+        for (key, value) in fields {
+            // Derive the selected EXR pass, effective color and all provenance
+            // from the media. Only the artist's editable fields carry forward.
+            if key.starts_with("exr_")
+                || matches!(
+                    key.as_str(),
+                    "origin_path"
+                        | "detected_input_colorspace"
+                        | "detected_color_source"
+                        | "color_source"
+                        | "color_warning"
+                        | "colorspace"
+                        | "rrcolorspace"
+                        | "input_colorspace"
+                )
+            {
+                continue;
+            }
+            metadata[key] = value.clone();
         }
     } else {
-        metadata["input_colorspace"] = detected["input_colorspace"].clone();
+        ensure!(overrides.is_null(), "Expected a metadata object");
     }
-    metadata["colorspace"] = metadata["input_colorspace"].clone();
     Ok(metadata)
 }
 

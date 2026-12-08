@@ -286,6 +286,10 @@ impl Api {
             .to_owned();
         let mut metadata = args["metadata"].clone();
         string(&metadata, "origin_path")?;
+        // The room needs the selected pass. The inventory is for local QC.
+        if let Some(fields) = metadata.as_object_mut() {
+            fields.remove("exr_passes");
+        }
         // The shot tracker promotes this key to the room's Colorspace field.
         // Older saved previews already contain the input used for their encode.
         metadata["colorspace"] = json!(string(&metadata, "input_colorspace")?);

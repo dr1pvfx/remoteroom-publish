@@ -12,7 +12,7 @@ pub const PATTERN: &str =
 
 pub fn defaults() -> Value {
     json!({"filename_pattern":PATTERN,"ocio":STUDIO,"codec":"h264","display":"","view":"","alpha_association":"",
-        "output_colorspace":"","input_colorspace":"","transfer":"sdr","fps":"","hdr":{},"last_room":""})
+        "output_colorspace":"","input_colorspace":"","exr_pass":"","transfer":"sdr","fps":"","hdr":{},"last_room":""})
 }
 
 fn config_dir() -> Result<PathBuf> {

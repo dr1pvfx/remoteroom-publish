@@ -124,6 +124,7 @@ pub fn settings_properties() -> Value {
     json!({"filename_pattern":{"type":"string","description":"Regex with named shot, task and version groups."},
         "ocio":{"type":"string","description":"OCIO config file or builtin ocio:// URI."},
         "codec":{"type":"string","enum":["h264","hevc10","h265","prores4444","prores422","prores422hq","prores422lt"]},
+        "exr_pass":{"type":"string","description":"An EXR pass ID from inspect, including its part and view."},
         "alpha_association":{"type":"string","enum":["","straight","associated"]},"input_colorspace":{"type":"string"},"output_colorspace":{"type":"string"},"display":{"type":"string"},"view":{"type":"string"},
         "transfer":{"type":"string","enum":["sdr","pq","hlg"]},"last_room":{"type":"string"},
         "hdr":{"type":"object","properties":{"primaries":{"type":"string","enum":["bt709","bt2020","smpte432"]},"matrix":{"type":"string","enum":["bt709","bt2020nc"]},"master_display":{"type":"string"},"max_cll":{"type":"integer"},"max_fall":{"type":"integer"}},"additionalProperties":false},
@@ -138,7 +139,7 @@ fn field(name: &str) -> Value {
             json!({"type":"object","properties":settings_properties(),"additionalProperties":false})
         }
         "metadata" => {
-            json!({"type":"object","description":"Per-shot overrides. Supports shot, task, version, start_frame, end_frame, timecode, input_colorspace, width and height."})
+            json!({"type":"object","description":"Per-shot overrides. Supports shot, task, version, start_frame, end_frame, timecode, input_colorspace, exr_pass, width and height."})
         }
         "create_shot" | "overwrite" => json!({"type":"boolean","default":false}),
         "tasks" => {
