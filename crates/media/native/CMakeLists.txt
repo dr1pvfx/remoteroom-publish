@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.16)
+project(rr-ocio LANGUAGES CXX)
+find_package(OpenColorIO 2.5 CONFIG REQUIRED)
+add_executable(rr-ocio rr-ocio.cpp)
+target_compile_features(rr-ocio PRIVATE cxx_std_17)
+target_link_libraries(rr-ocio PRIVATE OpenColorIO::OpenColorIO)
+install(TARGETS rr-ocio RUNTIME DESTINATION bin)
