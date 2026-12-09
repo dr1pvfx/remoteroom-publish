@@ -237,7 +237,7 @@ jobs:
       - name: Verify release digests
         shell: bash
         working-directory: dist
-        run: sha256sum -c SHA256SUMS
+        run: tr -d '\r' < SHA256SUMS | sha256sum -c -
       - name: Install Linux release and exercise actual native playback
         if: runner.os == 'Linux'
         run: |

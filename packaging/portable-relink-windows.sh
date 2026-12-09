@@ -3,7 +3,7 @@ set -euo pipefail
 [[ "$MSYSTEM" == UCRT64 ]]
 temp=$(cygpath -u "${RUNNER_TEMP:?}")
 input="$temp/native-input"
-(cd "$input" && sha256sum -c SHA256SUMS)
+(cd "$input" && tr -d '\r' < SHA256SUMS | sha256sum -c -)
 archive="$input/remoteroom-publish-windows-x64.zip"
 installed="/ucrt64"
 # Verify the installed SDK's DLL is byte-identical to the DLL in the earlier
