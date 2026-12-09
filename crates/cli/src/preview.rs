@@ -1,3 +1,7 @@
+#[cfg(windows)]
+#[path = "windows_review.rs"]
+mod windows_review;
+
 use crate::engine;
 use anyhow::{Context, Result, bail, ensure};
 use directories::ProjectDirs;
@@ -279,14 +283,16 @@ pub fn open_review(id: &str) -> Result<Value> {
             "remoteroom-publish-desktop{}",
             std::env::consts::EXE_SUFFIX
         ));
-        // MCP owns stdout even while an artist reviews a file in a separate window.
-        Command::new(gui)
+        #[cfg(windows)]
+        let result = windows_review::spawn(&gui, id, &window);
+        #[cfg(not(windows))]
+        let result = Command::new(gui)
             .args(["--preview-id", id, "--window-id", &window])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .context("Could not start the desktop review window")
+            .spawn();
+        result.context("Could not start the desktop review window")
     })?;
     let pid = child.id();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -304,6 +310,8 @@ pub fn open_review(id: &str) -> Result<Value> {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    // Unix parents reap their children. On Windows, dropping the process handle suffices.
+    #[cfg(not(windows))]
     std::thread::spawn(move || {
         let _ = child.wait();
     });
