@@ -156,10 +156,24 @@ with tempfile.TemporaryDirectory() as temp:
     try:
         raw_window, _ = opened.communicate(timeout=9)
     except subprocess.TimeoutExpired:
+        print(f"Waiting for open-preview stdout EOF. CLI exit status: {opened.poll()}", flush=True)
         report_webview(diagnostic_port)
-        raw_window, _ = opened.communicate(timeout=45)
+        try:
+            raw_window, _ = opened.communicate(timeout=35)
+        except subprocess.TimeoutExpired as pending:
+            paths = list((Path(env["RR_PREVIEW_DIR"]) / preview_id).glob("window-*.json"))
+            print(f"Review descriptors: {len(paths)}, CLI exit status: {opened.poll()}, "
+                  f"stdout bytes received: {len(pending.stdout or b'')}", flush=True)
+            for path in paths:
+                subprocess.run([cli, "control-preview", preview_id, path.stem.removeprefix("window-"), "close"],
+                               env=env, cwd=tmp, timeout=10, check=False)
+            if opened.poll() is None:
+                opened.kill()
+            opened.wait(timeout=5)
+            raise
     assert opened.returncode == 0, "CLI failed to open the native preview"
     window = json.loads(raw_window)
+    print("Verified open-preview exits and closes its captured stdout while the GUI stays open", flush=True)
     def control(action, *args):
         return call(cli, "control-preview", preview_id, window["window_id"], action, *args, parse=True)
     def await_state(predicate, label, timeout=16):

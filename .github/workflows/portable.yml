@@ -118,7 +118,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.native_from_run }}
-          name: remoteroom-publish-windows-x64
+          name: ${{ steps.base.outputs.artifact_name }}
           path: ${{ runner.temp }}/native-input
       - uses: Swatinem/rust-cache@v2
         with:
