@@ -29,7 +29,19 @@ if ! git diff --quiet "$sha" HEAD -- "${media_sources[@]}"; then
   echo "Native inputs changed. Building native tools from source."
   exit 0
 fi
-if [[ "$verified" != true ]]; then
+artifact="remoteroom-publish-$platform-x64"
+candidate=false
+if [[ "$verified" != true && "$platform" == windows ]] && jq -e '
+     def passed($name): any(.steps[]; .name==$name and .conclusion=="success");
+     passed("Collect Windows runtime DLLs and corresponding source") and
+     passed("Retain packaged Windows candidate for diagnosis when the installed test fails")
+   ' <<<"$job" >/dev/null; then
+  # This is only a source for the completed, signed native dependency stage.
+  # The current Rust application and its full installed smoke run are required.
+  artifact=windows-diagnostic-candidate
+  candidate=true
+fi
+if [[ "$verified" != true && "$candidate" != true ]]; then
   # A later UI failure may leave a trusted FFmpeg compilation checkpoint.
   # Never take Rust binaries, the old helper or installers from this path.
   if [[ "$platform" == windows ]] && jq -e 'any(.steps[];
@@ -57,5 +69,6 @@ if [[ "${VERIFY_APP:-}" == yes ]]; then
   fi
   git diff --exit-code "$sha" HEAD -- "${final_sources[@]}" ':(exclude,glob)crates/*/README.md'
 fi
-echo "Reusing verified $platform runtime from $sha (run $run)"
+echo "Reusing native runtime from $artifact at $sha (run $run)"
+echo "artifact_name=$artifact" >> "$GITHUB_OUTPUT"
 echo "usable=yes" >> "$GITHUB_OUTPUT"
